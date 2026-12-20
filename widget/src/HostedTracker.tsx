@@ -124,7 +124,6 @@ function HostedDashboard({ data }: { data: TrackerData }) {
   const [nutritionItem, setNutritionItem] = useState<NutritionItem>();
   const [nutritionStatus, setNutritionStatus] = useState<LoadStatus>("idle");
   const [nutritionCurrency, setNutritionCurrency] = useState<string>();
-  const [proteinOffset, setProteinOffset] = useState(0);
   const [transactions, setTransactions] = useState<TransactionListResponse>();
   const [transactionStatus, setTransactionStatus] = useState<LoadStatus>("idle");
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>("all");
@@ -150,13 +149,13 @@ function HostedDashboard({ data }: { data: TrackerData }) {
     const controller = new AbortController();
     setNutritionStatus("loading");
     setNutritionItem(undefined);
-    data.nutrition(period, selectedCurrency, proteinOffset, controller.signal).then((summary) => {
+    data.nutrition(period, selectedCurrency, 0, controller.signal).then((summary) => {
       if (controller.signal.aborted) return;
       setNutrition(summary);
       setNutritionStatus("ready");
     }).catch(() => { if (!controller.signal.aborted) setNutritionStatus("error"); });
     return () => controller.abort();
-  }, [data, section, period, selectedCurrency, refresh, proteinOffset]);
+  }, [data, section, period, selectedCurrency, refresh]);
 
   async function loadTransactions(more = false, filter = activityFilter) {
     setTransactionStatus("loading");
@@ -227,8 +226,8 @@ function HostedDashboard({ data }: { data: TrackerData }) {
         period={period}
         section={section}
         onSectionChange={setSection}
-        onPeriodChange={(value) => { setProteinOffset(0); setPeriod(value); }}
-        onRefresh={() => { setProteinOffset(0); setRefresh(refresh + 1); }}
+        onPeriodChange={(value) => { setPeriod(value); }}
+        onRefresh={() => { setRefresh(refresh + 1); }}
         onInspectSpending={setInspectCurrency}
         onLoadCategoryBreakdown={async (parent, currency) =>
           dashboardCategoryBreakdown(
@@ -259,8 +258,7 @@ function HostedDashboard({ data }: { data: TrackerData }) {
         nutritionItem={nutritionItem}
         onOpenNutritionItem={setNutritionItem}
         onCloseNutritionItem={() => setNutritionItem(undefined)}
-        onNutritionCurrencyChange={(value) => { setProteinOffset(0); setNutritionCurrency(value); }}
-        onProteinEvidencePage={setProteinOffset}
+        onNutritionCurrencyChange={(value) => { setNutritionCurrency(value); }}
       />
       {inspectCurrency && <SpendingInspector
         data={data} dashboard={dashboard} period={period} currency={inspectCurrency}

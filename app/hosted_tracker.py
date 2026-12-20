@@ -261,6 +261,7 @@ def install_hosted_tracker(app: FastAPI, settings: Settings) -> None:
     def dashboard_repo(conn: Any) -> DashboardRepository:
         return DashboardRepository(
             conn, owner_id, today=lambda: local_today(settings), fallback_currency=settings.supported_currencies[0],
+            match_receipt_repeats=False,
         )
 
     @router.get("/read/dashboard")

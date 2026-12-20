@@ -1,4 +1,4 @@
-import { compactDate, money, quantityLabel } from "../format";
+import { compactDate, unitPrice, quantityLabel } from "../format";
 import { Icon } from "../icons";
 import type { ItemPriceHistory } from "../types";
 
@@ -57,21 +57,21 @@ export function PriceHistoryPanel({
               <span>
                 Latest
                 <strong>
-                  {money(series.points[0]!.normalized_unit_price_amount, series.currency)}
+                  {unitPrice(series.points[0]!.normalized_unit_price_amount, series.currency)}
                   <small>/{series.normalized_unit}</small>
                 </strong>
               </span>
               <span>
                 Lowest
                 <strong>
-                  {money(Math.min(...values), series.currency)}
+                  {unitPrice(Math.min(...values), series.currency)}
                   <small>/{series.normalized_unit}</small>
                 </strong>
               </span>
               <span>
                 Highest
                 <strong>
-                  {money(Math.max(...values), series.currency)}
+                  {unitPrice(Math.max(...values), series.currency)}
                   <small>/{series.normalized_unit}</small>
                 </strong>
               </span>
@@ -120,7 +120,7 @@ export function PriceHistoryPanel({
                     </small>
                   </span>
                   <strong>
-                    {money(point.normalized_unit_price_amount, point.currency)}
+                    {unitPrice(point.normalized_unit_price_amount, point.currency)}
                     <small>/{point.normalized_unit}</small>
                   </strong>
                 </div>

@@ -9,7 +9,7 @@ import pytest
 
 import app.receipt_commit as receipt_commit_module
 from app.config import Settings
-from app.errors import ConflictError, StorageOperationError
+from app.errors import ConflictError, StorageOperationError, ValidationReferenceError
 from app.models import (
     ReceiptFileUploadStatus,
     ReceiptRecord,
@@ -75,7 +75,15 @@ def commit_request(**updates: Any) -> ReceiptCommitRequest:
                 {
                     "raw_name": "Bread",
                     "normalized_name": "bread",
-                    "category_slug": "uncategorized",
+                    "taxonomy_node_key": "food_dining.groceries.bread_bakery.bread",
+                    "brand": "Example",
+                    "package_value": 500,
+                    "package_unit": "g",
+                    "quantity": 1,
+                    "field_provenance": {
+                        field: {"source": "observed_receipt"}
+                        for field in ("identity", "product_type", "brand", "package_size", "package_count")
+                    },
                     "line_total_amount": "10.00",
                 }
             ],
@@ -369,3 +377,15 @@ def test_failed_compensation_records_retryable_cleanup_and_retains_target(
     assert len(storage.objects) == 1
     assert receipts.cleanup_jobs
     assert saga.compensation_object is not None
+
+
+def test_incomplete_receipt_reports_all_lines_before_draft_or_storage(monkeypatch: pytest.MonkeyPatch) -> None:
+    saga, transactions, _, storage = make_saga(monkeypatch)
+    request = commit_request()
+    item = request.draft.items[0]
+    item.brand = None
+    item.quantity = None
+    request.draft.items.append(item.model_copy(update={"normalized_name": "sourdough"}))
+    with pytest.raises(ValidationReferenceError, match="Line 1.*brand.*Line 2.*number of packages"):
+        saga.commit(request, downloaded())
+    assert transactions.create_calls == storage.upload_calls == 0

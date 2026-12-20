@@ -40,24 +40,10 @@ def exact_basket_identity(
     normalized_unit: str | None,
     merchant: str | None,
 ) -> BasketIdentity | None:
-    """Exact product identity for personal inflation tracking.
+    """Filter trackable consumables and provide a fallback display label.
 
-    Unlike Price Watch's canonical_price_watch_identity, this never blends
-    varieties together (Honeycrisp stays separate from Gala apples). Brand is
-    folded into the key when known (packaged goods) but stays optional, since
-    most historical purchases and unbranded produce have none. Merchant is
-    folded into the key unconditionally — the same product bought at two
-    different stores is deliberately tracked as two separate exact-identity
-    products, per the "hyper specific: product + brand + store" design. This
-    means the same staple bought across multiple stores needs its own repeat
-    purchases at each store to build a trend, rather than blending into one
-    series the way it used to.
-
-    Unbranded produce shows the merchant in place of brand in the display
-    label only (e.g. "Farm Boy Bananas") — merchant is already folded into
-    identity_key unconditionally above, so this doesn't change grouping, it
-    just keeps every basket card reading consistently instead of some rows
-    showing a brand and others showing bare product names.
+    The legacy lookup key is store-specific. Dashboard comparisons use the
+    independently matched product identity across stores, currency and unit.
     """
     name = str(normalized_name or "").strip()
     key = str(taxonomy_key or "").strip().lower()
@@ -71,7 +57,11 @@ def exact_basket_identity(
         return None
     if any(part in key for part in EXCLUDED_KEY_PARTS):
         return None
-    if any(word in f" {name.lower()} " for word in EXCLUDED_NAME_WORDS):
+    # Coffee flavours in a classified yogurt are not prepared beverages.
+    # Identity and measurement checks still apply in every comparison.
+    yogurt = key.startswith(f"{GROCERY_PREFIX}dairy_eggs.yogurt_fermented.")
+    if any(word in f" {name.lower()} " for word in EXCLUDED_NAME_WORDS
+           if not (yogurt and word in {"coffee", "latte", "cappuccino"})):
         return None
 
     name_slug = _slug(name)

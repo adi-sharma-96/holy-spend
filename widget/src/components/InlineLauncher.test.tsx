@@ -110,7 +110,7 @@ describe("InlineLauncher", () => {
     const pricesCard = screen.getByRole("button", { name: /price watch/i });
     expect(within(pricesCard).getByText("Apples")).toBeInTheDocument();
     expect(within(pricesCard).getByText("Pasta")).toBeInTheDocument();
-    expect(within(pricesCard).getByText("+18.1%")).toBeInTheDocument();
+    expect(within(pricesCard).getByText("−15.4%")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /transactions/i }));
     expect(onExpand).toHaveBeenCalledWith("transactions");

@@ -11,6 +11,7 @@ from app.errors import ConflictError, InvalidUploadError, StorageOperationError
 from app.models import TransactionStatus
 from app.object_storage import ObjectStorage, UploadRateLimiter
 from app.plugin_models import ExpenseDraftSaveRequest, ExpenseValidationResult
+from app.receipt_details import require_receipt_details
 from app.receipt_downloads import DownloadedReceipt
 from app.receipt_extraction import (
     ReceiptCommitRequest,
@@ -73,6 +74,7 @@ class ReceiptCommitSaga:
 
         self.rate_limiter.check(self.user_id)
         validate_commit_against_download(request, downloaded)
+        require_receipt_details(request.draft)
         if request.draft.currency not in self.settings.supported_currencies:
             raise InvalidUploadError(f"Unsupported currency: {request.draft.currency}")
 

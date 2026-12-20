@@ -6,7 +6,7 @@ import {
   type CalendarDay,
 } from "../calendar";
 import { categoryIcon } from "../category-icons";
-import { compactDate, fullDate, money, percent } from "../format";
+import { compactDate, fullDate, money, percent, unitPrice } from "../format";
 import { Icon, type IconName } from "../icons";
 import { ReceiptBatchPanel } from "./ReceiptBatchPanel";
 import type {
@@ -22,6 +22,7 @@ import type {
   NutritionSummary,
   PersonalBasketIndex,
   PriceChange,
+  PriceCoverage,
   TrackerSection,
   TransactionListResponse,
 } from "../types";
@@ -70,9 +71,9 @@ type Props = {
   onActivityFilterChange?: (filter: "all" | "draft" | "confirmed") => void;
   onAdd?: () => void;
   onReview?: () => void;
+  onFixMatches?: () => void;
   onInspectSpending?: (currency: string) => void;
   onNutritionCurrencyChange?: (currency: string) => void;
-  onProteinEvidencePage?: (offset: number) => void;
   onLoadCategoryBreakdown: (
     parent: DashboardCategory,
     currency: string,
@@ -432,34 +433,20 @@ function PriceSparkline({ prices }: { prices?: Array<string | number> }) {
   );
 }
 
-function PriceWatchSignal({ change }: { change: PriceChange }) {
-  const savings = Number(change.savings_amount);
-  const bestMerchant = change.best_merchant || "the best recorded store";
-  const bestQuantity = change.best_quantity_label;
-  const differentVendor =
-    change.best_merchant &&
-    change.comparison_merchant &&
-    change.best_merchant !== change.comparison_merchant;
-  const title =
-    savings > 0 && differentVendor
-      ? `${change.label} was ${percent(change.savings_percent)} cheaper at ${bestMerchant}`
-      : bestQuantity
-        ? `${change.label} was cheapest when you bought ${bestQuantity}`
-        : `${change.label}'s best recorded price was at ${bestMerchant}`;
-  const purchaseContext = bestQuantity ? ` when you bought ${bestQuantity}` : "";
-  const savingsContext =
-    savings > 0
-      ? ` That's ${money(change.savings_amount, change.currency)}/${change.normalized_unit} below ${change.comparison_merchant ? `${change.comparison_merchant}'s recorded price` : "another recorded purchase"}.`
-      : " That is the lowest price in your history.";
+function isPriceDrop(change: PriceChange) {
+  return change.sample_size > 1 && Number(change.delta_percent) < 0;
+}
 
+function PriceWatchSignal({ change }: { change: PriceChange }) {
   return (
     <article className="price-watch-signal">
       <span><Icon name="sparkle" size={17} /></span>
       <div>
-        <strong>{title}</strong>
+        <strong>{change.label} · paid {percent(change.delta_percent)} less per {change.normalized_unit}</strong>
         <p>
-          {money(change.best_price, change.currency)}/{change.normalized_unit}
-          {purchaseContext} at {bestMerchant}.{savingsContext}
+          {unitPrice(change.previous_price, change.currency)} · {change.previous_merchant || "Previous purchase"} · {fullDate(change.previous_date)}
+          <br />
+          {unitPrice(change.current_price, change.currency)} · {change.current_merchant || "Latest purchase"} · {fullDate(change.current_date)}
         </p>
       </div>
     </article>
@@ -504,11 +491,11 @@ function PriceCard({
       </span>
       <span className="price-tile-row price-tile-row-bottom">
         <small className="price-tile-store">
-          {change.current_merchant || "Latest purchase"} · {change.sample_size}×
+          {change.current_merchant || "Latest purchase"} · {compactDate(change.current_date)}
         </small>
         <PriceSparkline prices={change.recent_prices} />
         <strong className="price-tile-price">
-          {money(change.current_price, change.currency)}
+          {unitPrice(change.current_price, change.currency)}
           <small>/{change.normalized_unit}</small>
         </strong>
       </span>
@@ -517,6 +504,23 @@ function PriceCard({
 }
 
 type DealsListEntry = { label: string; items: PriceChange[] };
+
+function needsProductReview(coverage?: PriceCoverage) {
+  return coverage?.eligible_items === 0 && Boolean(
+    coverage.reasons?.unresolved_identity || coverage.reasons?.unresolved_product_type,
+  );
+}
+
+function PriceReviewPrompt({ onFixMatches }: { onFixMatches?: () => void }) {
+  return (
+    <div className="empty-state price-empty">
+      <Icon name="chart" />
+      <strong>Product matches need review</strong>
+      <span>Confirm the same product and size across purchases to compare prices.</span>
+      {onFixMatches && <button type="button" className="text-button" onClick={onFixMatches}>Fix matches</button>}
+    </div>
+  );
+}
 
 function DealsList({
   priceChanges,
@@ -608,11 +612,13 @@ function DealsList({
 }
 
 function PersonalBasketPanel({
+  onFixMatches,
   currency,
   onLoadPersonalBasket,
   onOpenBasketProduct,
 }: {
   currency: string;
+  onFixMatches?: () => void;
   onLoadPersonalBasket: (currency: string) => Promise<PersonalBasketIndex>;
   onOpenBasketProduct: (product: BasketProduct) => void;
 }) {
@@ -664,13 +670,15 @@ function PersonalBasketPanel({
           <strong>This did not load</strong>
           <span>The rest of the tracker is still available.</span>
         </div>
+      ) : index?.product_count === 0 && needsProductReview(index.comparison_coverage) ? (
+        <PriceReviewPrompt onFixMatches={onFixMatches} />
       ) : !index || index.product_count === 0 ? (
         <div className="empty-state">
           <Icon name="chart" />
           <strong>Not enough repeat purchases yet</strong>
           <span>
-            Buy the exact same product, brand, and store at least twice within{" "}
-            {index?.window_days ?? 180} days to start tracking your own cost of living.
+            Two comparable purchases of the same product within{" "}
+            {index?.window_days ?? 180} days are needed.
           </span>
         </div>
       ) : (
@@ -714,8 +722,7 @@ function PersonalBasketPanel({
             {methodologyOpen && (
               <div className="basket-methodology">
                 <p>
-                  Only the exact same product, brand, and store, bought twice or more, same unit —
-                  a different store or a different brand starts its own separate product.
+                  Compares matched purchases of the same product in the same unit, even across stores.
                 </p>
                 <p>
                   Weighted by recent spend, with any single product's influence capped so it
@@ -1044,9 +1051,9 @@ export function Overview({
   onActivityFilterChange = () => undefined,
   onAdd,
   onReview,
+  onFixMatches,
   onInspectSpending,
   onNutritionCurrencyChange,
-  onProteinEvidencePage,
   onLoadCategoryBreakdown,
   onOpenTransaction,
   onDeleteTransaction = () => undefined,
@@ -1216,30 +1223,10 @@ export function Overview({
                     </button>
                   )}
                 </div>
-                <SpendComparisonNote comparison={activeTotal.comparison} currency={activeTotal.currency} />
-                {Boolean(activeTotal.buckets?.length) && (
-                  <dl className="spending-buckets">
-                    {activeTotal.buckets?.map((bucket) => (
-                      <div key={bucket.classification}>
-                        <dt>{bucket.classification}</dt>
-                        <dd>{money(bucket.current_amount, activeTotal.currency)}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                )}
                 {onInspectSpending && (
                   <button type="button" className="text-button" onClick={() => onInspectSpending(activeTotal.currency)}>
                     Included transactions
                   </button>
-                )}
-                {activeTotal.ordinary_comparison && (
-                  <div className="ordinary-comparison">
-                    <strong>Ordinary spending</strong>{" "}
-                    {activeTotal.ordinary_comparison.delta_percent != null && (
-                      <Delta value={activeTotal.ordinary_comparison.delta_percent} suffix={previousWindowLabel(dashboard.window)} />
-                    )}
-                    <SpendComparisonNote comparison={activeTotal.ordinary_comparison} currency={activeTotal.currency} />
-                  </div>
                 )}
               </>
             ) : (
@@ -1369,7 +1356,6 @@ export function Overview({
                         {!breakdown && category.category_slug !== "adjustments.taxes_fees"
                           && (!category.comparison || category.delta_percent != null)
                           && <Delta value={category.delta_percent} suffix="" />}
-                        <SpendComparisonNote comparison={category.comparison} currency={category.currency} />
                       </div>
                       {category.has_children && <Icon name="chevron" size={14} />}
                     </div>
@@ -1421,6 +1407,37 @@ export function Overview({
               </div>
             </section>
           </div>
+          {activeTotal && (activeTotal.comparison || activeTotal.buckets?.length || activeTotal.ordinary_comparison) ? (
+            <details className="tracker-details">
+              <summary>Spending breakdown and coverage</summary>
+              <SpendComparisonNote comparison={activeTotal.comparison} currency={activeTotal.currency} />
+              {Boolean(activeTotal.buckets?.length) && (
+                <dl className="spending-buckets">
+                  {activeTotal.buckets?.map((bucket) => (
+                    <div key={bucket.classification}>
+                      <dt>{bucket.classification}</dt>
+                      <dd>{money(bucket.current_amount, activeTotal.currency)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+              {activeTotal.ordinary_comparison && (
+                <div className="ordinary-comparison">
+                  <strong>Ordinary spending</strong>{" "}
+                  {activeTotal.ordinary_comparison.delta_percent != null && (
+                    <Delta value={activeTotal.ordinary_comparison.delta_percent} suffix={previousWindowLabel(dashboard.window)} />
+                  )}
+                  <SpendComparisonNote comparison={activeTotal.ordinary_comparison} currency={activeTotal.currency} />
+                </div>
+              )}
+              {listedCategories.map((category) => category.comparison && (
+                <div key={category.category_slug}>
+                  <strong>{category.category_name}</strong>
+                  <SpendComparisonNote comparison={category.comparison} currency={category.currency} />
+                </div>
+              ))}
+            </details>
+          ) : null}
         </div>
       )}
 
@@ -1476,7 +1493,6 @@ export function Overview({
               </button>
             )}
           </div>
-          {!readOnly && <ReceiptBatchPanel batchId={receiptBatchId} onBatchIdChange={onReceiptBatchIdChange} />}
           <div className="activity-filters" aria-label="Activity filters">
             {(["all", "draft", "confirmed"] as const).map((filter) => (
               <button
@@ -1540,6 +1556,13 @@ export function Overview({
                 </button>
               )}
             </>
+          )}
+          {!readOnly && (
+            <details className="tracker-details" open={Boolean(receiptBatchId)}>
+              <summary>Receipt batches and product matches</summary>
+              {onFixMatches && <button type="button" className="text-button" onClick={onFixMatches}>Fix matches</button>}
+              <ReceiptBatchPanel batchId={receiptBatchId} onBatchIdChange={onReceiptBatchIdChange} />
+            </details>
           )}
           {confirmTarget && (
             <ConfirmSheet
@@ -1608,17 +1631,20 @@ export function Overview({
               {priceView === "inflation" ? (
                 onLoadPersonalBasket ? (
                   <PersonalBasketPanel
+                    onFixMatches={onFixMatches}
                     currency={pricesCurrency}
                     onLoadPersonalBasket={onLoadPersonalBasket}
                     onOpenBasketProduct={onOpenBasketProduct}
                   />
                 ) : null
+              ) : !priceChanges.length && needsProductReview(dashboard.price_coverage) ? (
+                <PriceReviewPrompt onFixMatches={onFixMatches} />
               ) : (
             <>
-              {priceChanges.some((change) => change.sample_size > 1) && (
+              {priceChanges.some(isPriceDrop) && (
                 <div className="price-watch-signals" aria-label="Price Watch insights">
                   {priceChanges
-                    .filter((change) => change.sample_size > 1)
+                    .filter(isPriceDrop)
                     .slice(0, 2)
                     .map((change) => (
                       <PriceWatchSignal
@@ -1663,8 +1689,6 @@ export function Overview({
           <NutritionPanel
             currency={currency}
             onCloseItem={onCloseNutritionItem}
-            onProteinEvidencePage={onProteinEvidencePage}
-            onReview={onReview}
             onSelectItem={onOpenNutritionItem}
             selectedItem={nutritionItem}
             status={nutritionStatus}

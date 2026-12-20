@@ -16,10 +16,18 @@ from psycopg.rows import dict_row
 
 from app.application import ExpenseApplicationService
 from app.config import Settings
+from app.dashboard import DashboardRepository
 from app.errors import ConflictError, NotFoundError, StorageOperationError
 from app.models import TransactionItemUpdate
 from app.object_storage import NoOpUploadRateLimiter, StoredObjectMetadata
-from app.plugin_models import ExpenseCorrectionRequest, ExpenseDraftInput
+from app.plugin_models import (
+    ExpenseCorrectionRequest,
+    ExpenseDashboardRequest,
+    ExpenseDraftInput,
+    ItemPriceHistoryRequest,
+    PersonalBasketRequest,
+)
+from app.product_review import ProductReviewRepository
 from app.receipt_commit import ReceiptCommitSaga, deterministic_object_key
 from app.receipt_downloads import DownloadedReceipt
 from app.receipt_extraction import ReceiptCommitRequest
@@ -131,6 +139,11 @@ def draft(index: int, *, adjusted: bool = False) -> ExpenseDraftInput:
                         "raw_name": "Kept substitute apple packet A",
                         "normalized_name": "apple packet A",
                         "taxonomy_node_key": LEAF,
+                        "quantity": 1, "unit": "each",
+                        "field_provenance": {
+                            field: {"source": "observed_receipt"}
+                            for field in ("identity", "product_type", "quantity")
+                        },
                         "line_subtotal_amount": "44.00",
                         "line_total_amount": "44.00",
                     },
@@ -138,6 +151,11 @@ def draft(index: int, *, adjusted: bool = False) -> ExpenseDraftInput:
                         "raw_name": "Kept substitute apple packet B",
                         "normalized_name": "apple packet B",
                         "taxonomy_node_key": LEAF,
+                        "quantity": 1, "unit": "each",
+                        "field_provenance": {
+                            field: {"source": "observed_receipt"}
+                            for field in ("identity", "product_type", "quantity")
+                        },
                         "line_subtotal_amount": "45.75",
                         "line_total_amount": "45.75",
                     },
@@ -159,6 +177,11 @@ def draft(index: int, *, adjusted: bool = False) -> ExpenseDraftInput:
                     "raw_name": "Synthetic apple packet",
                     "normalized_name": "apple packet",
                     "taxonomy_node_key": LEAF,
+                    "quantity": 1, "unit": "each",
+                    "field_provenance": {
+                        field: {"source": "observed_receipt"}
+                        for field in ("identity", "product_type", "quantity")
+                    },
                     "line_subtotal_amount": "10.00",
                     "line_total_amount": "10.00",
                 }
@@ -709,3 +732,25 @@ def test_batch_clarification_retry_scope_and_stale_child_revision(seeded: None) 
                 True,
                 saved.validation.reviewed_revision,
             )
+
+
+def test_repeats_flow_from_receipts_to_both_price_views_and_history(seeded: None) -> None:
+    storage = MemoryStorage()
+    with runtime(OWNER) as conn:
+        for index in (301, 302):
+            _, saved = commit(conn, storage, index)
+            ExpenseApplicationService(conn, OWNER, SETTINGS).confirm(
+                saved.expense.transaction.id, True, saved.validation.reviewed_revision,
+            )
+            assert ProductReviewRepository(conn, OWNER).queue() == []
+        repo = DashboardRepository(conn, OWNER, today=lambda: date(2026, 10, 21))
+        dashboard = repo.get_dashboard(ExpenseDashboardRequest())
+        basket = repo.get_personal_basket(PersonalBasketRequest(currency="CAD"))
+        assert len(dashboard.price_changes) == basket.product_count == 1
+        assert dashboard.price_changes[0].sample_size == basket.products[0].purchase_count == 2
+        for key in (dashboard.price_changes[0].identity_key, f"basket:{basket.products[0].identity_key}"):
+            history = repo.get_item_price_history(ItemPriceHistoryRequest(identity_key=key))
+            assert len(history.series[0].points) == 2
+        assert conn.execute(
+            "select count(*) as n from transaction_items where product_identity_key is not null"
+        ).fetchone()["n"] == 0

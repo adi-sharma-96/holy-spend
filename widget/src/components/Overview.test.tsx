@@ -43,6 +43,26 @@ const nutritionSummaryFixture: NutritionSummary = {
 };
 
 describe("Overview", () => {
+  it("offers review on both price tabs when repeat purchases lack verified identities", async () => {
+    const coverage = { eligible_items: 0, excluded_items: 2, reasons: { unresolved_identity: 2 } };
+    const fix = vi.fn();
+    render(
+      <Overview
+        dashboard={{ ...demoDashboard, price_changes: [], price_coverage: coverage }}
+        period="month" section="prices" transactionStatus="idle"
+        onSectionChange={vi.fn()} onPeriodChange={vi.fn()} onRefresh={vi.fn()}
+        onLoadTransactions={vi.fn()} onLoadCategoryBreakdown={vi.fn()}
+        onOpenTransaction={vi.fn()} onOpenPrice={vi.fn()} onFixMatches={fix}
+        onLoadPersonalBasket={vi.fn().mockResolvedValue({ product_count: 0, comparison_coverage: coverage })}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Fix matches" }));
+    fireEvent.click(screen.getByRole("button", { name: "My Inflation" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Fix matches" }));
+    expect(fix).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/not enough repeat purchases/i)).toBeNull();
+  });
+
   it("mounts one focused fullscreen screen at a time", () => {
     function Harness() {
       const [section, setSection] = useState<TrackerSection>("overview");
@@ -98,10 +118,10 @@ describe("Overview", () => {
     fireEvent.click(screen.getByRole("button", { name: /Fruit/i }));
     expect(screen.getByText("Apples")).toBeInTheDocument();
     expect(screen.getByLabelText("Price Watch insights")).toHaveTextContent(
-      "Apples was 15.4% cheaper at No Frills",
+      "Apples · paid 15.4% less per kg",
     );
     expect(screen.getByLabelText("Price Watch insights")).toHaveTextContent(
-      "when you bought 2.1 lb",
+      "No Frills · Jul",
     );
     const sparklines = document.querySelectorAll(".price-spark");
     expect(sparklines.length).toBeGreaterThan(0);

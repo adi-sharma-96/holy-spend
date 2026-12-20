@@ -265,15 +265,22 @@ export function App() {
   const loadDashboard = useCallback(async (nextPeriod: DashboardPeriod) => {
     setDashboardStatus("loading");
     try {
-      const result = await callTool("get_expense_dashboard", {
-        request: {
-          period: nextPeriod,
-          recent_limit: 12,
-          category_limit: 30,
-          price_change_limit: 24,
-        },
+      const readDashboard = async (price_change_limit: number) => {
+        const result = await callTool("get_expense_dashboard", {
+          request: { period: nextPeriod, recent_limit: 12, category_limit: 30, price_change_limit },
+        });
+        const data = structured<ExpenseDashboard | { error: string }>(result);
+        if ("error" in data) throw new Error(data.error);
+        return data;
+      };
+      const dashboard = await readDashboard(100).catch((error: unknown) => {
+        // Hosts can retain the previous tool schema until the app is refreshed.
+        if (!/price_change_limit.*(?:maximum|less than or equal to).*30/i.test(errorMessage(error))) {
+          throw error;
+        }
+        return readDashboard(30);
       });
-      setDashboard(structured<ExpenseDashboard>(result));
+      setDashboard(dashboard);
       setPeriod(nextPeriod);
       setDashboardStatus("ready");
     } catch (caught) {
@@ -346,11 +353,11 @@ export function App() {
   );
 
   const loadNutritionSummary = useCallback(
-    async (currencyCode: string, periodValue: DashboardPeriod, proteinOffset?: number) => {
+    async (currencyCode: string, periodValue: DashboardPeriod) => {
       setNutritionStatus("loading");
       try {
         const result = await callTool("get_nutrition_summary", {
-          request: { currency: currencyCode, period: periodValue, protein_detail_offset: proteinOffset },
+          request: { currency: currencyCode, period: periodValue },
         });
         setNutritionSummary(structured<NutritionSummary>(result));
         setNutritionStatus("ready");
@@ -886,7 +893,11 @@ export function App() {
   }
 
   function openReviewQueue() {
-    navigate("/matches");
+    setActivityFilter("draft");
+    setTransactions(undefined);
+    setTransactionStatus("idle");
+    navigate("/transactions");
+    void loadTransactions(false, "draft");
   }
 
   async function backToActivity() {
@@ -970,7 +981,6 @@ export function App() {
           </div>
           <div className="header-actions">
             {isDemoMode && <span className="preview-chip">Preview</span>}
-            <button className="secondary-button" onClick={openReviewQueue}>Fix matches</button>
             <button className="primary-button add-button" onClick={() => void launchManualEntry()}>
               <Icon name="add" size={17} /> Add expense
             </button>
@@ -1023,10 +1033,8 @@ export function App() {
             }}
             onAdd={() => void launchManualEntry()}
             onReview={openReviewQueue}
+            onFixMatches={() => navigate("/matches")}
             onNutritionCurrencyChange={(currency) => void loadNutritionSummary(currency, period)}
-            onProteinEvidencePage={(offset) =>
-              void loadNutritionSummary(nutritionSummary?.currency || dashboard.default_currency, period, offset)
-            }
             onLoadCategoryBreakdown={loadCategoryBreakdown}
             onOpenTransaction={(transaction) => void openTransaction(transaction)}
             onDeleteTransaction={(transaction) => void deleteFromActivity(transaction)}

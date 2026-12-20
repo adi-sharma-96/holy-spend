@@ -111,6 +111,7 @@ from app.product_review import (
     ReviewReverseRequest,
 )
 from app.receipt_commit import ReceiptCommitSaga, deterministic_object_key
+from app.receipt_details import MissingReceiptDetails, require_receipt_details
 from app.receipt_downloads import RemoteReceiptDownloader
 from app.receipt_extraction import ReceiptCommitRequest, ReceiptCommitResult
 from app.receipt_files import ALLOWED_RECEIPT_TYPES, ReceiptFileService, ReceiptRepository
@@ -222,6 +223,14 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
         "Holy Spend",
         instructions=(
             "Private single-owner expense tracker. ChatGPT visually reads receipts; the backend never runs OCR. "
+            "Before any receipt save, collect missing details in one question. Hold only incomplete receipts. "
+            "For trackable purchases preserve raw_name, normalized_name with variant, specific taxonomy, "
+            "brand (except loose produce/fuel), quantity and unit or measured amount, and package size and "
+            "number of packages for packs. Set field_provenance for identity, product_type, brand when present, "
+            "and applicable quantity, measured_value (including printed price basis), package_size and "
+            "package_count. Use observed_receipt for legible details and user_confirmed for owner answers. "
+            "Do not mark guesses as observed. Clear repeats need no separate product approval or identity key. "
+            "If details are missing, pause before upload. Do not bypass with a manual entry or generic leaf. "
             "For an attached receipt, visually extract it and call create_receipt_draft_from_file once with the "
             "native file parameter and complete candidate. The tool verifies, normalizes, reconciles, stores, and "
             "returns the saved draft without opening UI. Never store or repeat temporary download URLs. "
@@ -319,7 +328,7 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
             "the product truly matches, and resolve its classification against the current taxonomy. Never infer "
             "a yogurt type from brand, price, protein claims, or the absence of the word Greek alone. If the "
             "receipt and reliable product history cannot resolve a meaningful distinction, ask one consolidated "
-            "question; if it remains unknown, use the available unspecified leaf and explain that the item "
+            "question. If still unresolved, leave the affected receipt pending because the item "
             "cannot support a reliable type-specific price comparison. Do not force a match to finish a batch. "
             "Reuse taxonomy results within a batch unless a key is rejected or the version changes; on rejection, "
             "refresh the relevant branch and retry with a returned key rather than guessing another key. "
@@ -578,7 +587,9 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
             "Use this when you need the owner's focused spending overview, including period comparisons, "
             "categories, review queue, recent transactions, and trustworthy unit-price changes. Use the server's "
             "comparison labels and delta_percent only when present. Never derive a percent from recorded amounts "
-            "or compare the raw monthly bars. Use get_spending_transactions to inspect included transactions."
+            "or compare the raw monthly bars. Use get_spending_transactions to inspect included transactions. "
+            "Deals show a drop from the previous purchase to the latest. Quote dates and units. "
+            "A historical low is not a current store offer."
         ),
         annotations=ToolAnnotations(
             readOnlyHint=True,
@@ -832,10 +843,11 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
     @server.tool(
         title="Get personal basket index",
         description=(
-            "Use this when the owner wants to know whether their own repeat grocery purchases are costing more "
-            "over time. Compares only user-confirmed exact product identities with verified measurement "
+            "Use this when the owner wants to know whether their own repeat purchases are costing more "
+            "over time. Compares confirmed products and matching repeat purchases with consistent measurement "
             "evidence, including repeat purchases across merchants. Results include eligible and excluded "
-            "coverage, sample size, and exclusion reasons."
+            "coverage, sample size, and exclusion reasons. This is a 180-day spending-weighted change "
+            "in unit prices paid, not an annualized inflation rate."
         ),
         annotations=ToolAnnotations(
             readOnlyHint=True,
@@ -1502,6 +1514,8 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
                     existing_hash = ReceiptRepository(conn, principal.user_id).get_commit_result_by_hash(
                         downloaded.sha256
                     )
+                    if existing_hash is None:
+                        require_receipt_details(normalized_draft)
                     candidate = (
                         workflow.find_order_candidate(
                             normalized_draft.provider_key,
@@ -1616,7 +1630,7 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
                             recovery_attempt.job_id, get_object_storage(),
                             finished_attempt_id=recovery_attempt.attempt_id,
                         )
-            except Exception:
+            except Exception as error:
                 if recovery_attempt is not None:
                     try:
                         with user_transaction(principal.user_id) as conn:
@@ -1633,8 +1647,10 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
                                 AttachmentProgress(
                                     batch_id=batch_id,
                                     attachment_id=attachment_id,
-                                    status="retryable_failure",
-                                    retry_reason="commit_failed",
+                                    status=("clarification_needed" if isinstance(error, MissingReceiptDetails)
+                                            else "retryable_failure"),
+                                    retry_reason=None if isinstance(error, MissingReceiptDetails) else "commit_failed",
+                                    questions=error.problems[:20] if isinstance(error, MissingReceiptDetails) else [],
                                 )
                             )
                     except ConflictError:

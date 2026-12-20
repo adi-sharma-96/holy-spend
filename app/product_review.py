@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.errors import ConflictError, NotFoundError
 from app.product_evidence import ItemEvidence, readiness_reasons
+from app.repeat_products import match_repeats
 from app.repositories import TaxonomyRepository, _normalized_price_fields
 
 PATCH_FIELDS = frozenset(
@@ -151,7 +152,7 @@ class ProductReviewRepository:
     def queue(self, *, limit: int = 50, include_suppressed: bool = False) -> list[dict[str, Any]]:
         rows = self.conn.execute(
             """
-            select i.id, i.raw_name, i.normalized_name, i.brand, i.product_identity_key,
+            select i.id, i.item_role, i.raw_name, i.normalized_name, i.brand, i.product_identity_key,
                    i.product_type_key, i.field_provenance, i.evidence_revision,
                    i.quantity, i.unit, i.package_value, i.package_unit,
                    i.measured_value, i.measured_unit, i.normalized_unit,
@@ -191,13 +192,9 @@ class ProductReviewRepository:
             {"user_id": self.user_id, "include_suppressed": include_suppressed},
         ).fetchall()
         results = []
-        for raw in rows:
+        for raw, matched in zip(rows, match_repeats(rows), strict=True):
             row = dict(raw)
-            reasons = list(readiness_reasons(row))
-            if row["classification_review_status"] != "reviewed":
-                reasons.append("taxonomy_needs_review")
-            if row["taxonomy_key"] is None or row["taxonomy_key"].startswith("unclassified."):
-                reasons.append("broad_taxonomy")
+            reasons = [] if matched.get("_awaiting_repeat") else list(readiness_reasons(matched))
             if row["nutrition_status"] in {"no_match", "error"}:
                 reasons.append("nutrition_match_needs_review")
             if row["alias_targets"] > 1:

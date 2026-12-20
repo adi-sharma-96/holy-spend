@@ -233,7 +233,14 @@ export type BasketProduct = {
   purchase_count: number;
 };
 
+export type PriceCoverage = {
+  eligible_items?: number;
+  excluded_items?: number;
+  reasons?: Record<string, number>;
+};
+
 export type PersonalBasketIndex = {
+  comparison_coverage?: PriceCoverage;
   currency: string;
   window_days: number;
   overall_delta_percent?: string | number | null;
@@ -294,6 +301,7 @@ export type ExpenseDashboard = {
   recent_transactions: ExpenseTransaction[];
   needs_review_count: number;
   price_changes: PriceChange[];
+  price_coverage?: PriceCoverage;
   confirmed_only: boolean;
 };
 

@@ -177,7 +177,10 @@ or Codex at this repo per "Extending it" above.
 - Architecture and how the pieces fit together: [docs/architecture.md](docs/architecture.md)
 - Security model: [docs/security.md](docs/security.md)
 - Taxonomy v2, the classification system behind Price Watch, Nutrition, and every category: [docs/taxonomy-v2.md](docs/taxonomy-v2.md)
-- Product comparisons require confirmed identity and measurement evidence; the widget's **Fix matches** screen lets you review uncertain products, preview corrections, and reverse a correction while its reviewed revision is current.
+- **Price Watch** rebuilds comparable unit-price histories from confirmed purchases, including older receipts. **Deals** highlights drops between the two most recent comparable purchases, with dates and stores. Historical lows are reference prices. The tracker has no live store quotes.
+- **My Inflation** compares the first and last non-overlapping groups of up to three purchases per product over 180 days. It weights changes by spend, capped at 35% per product (equal weights for one or two products). Coverage measures the share of tracked purchase spend represented.
+- Matching checks product, variant, brand, pack, unit and currency across stores. Receipt abbreviations and scale annotations can match without rewriting historical evidence. Estimates, conflicting aliases and unresolved refunds stay out of automatic matches. **Fix matches** handles exceptions.
+- Before saving a receipt, supply the purchased product, variant, brand where applicable, and pack size and count or loose quantity. Record each field's source as printed on the receipt or supplied by the owner. Missing details pause the affected receipt for one combined follow-up.
 - Receipt storage and lifecycle: [docs/supabase-storage.md](docs/supabase-storage.md), [docs/analyze-before-commit-receipts.md](docs/analyze-before-commit-receipts.md)
 - Multi-receipt batches persist per-file progress for resume and retry. Confirmation checks the reviewed revision and warnings; adjusted orders can retain multiple originals and sourced wallet events on one purchase.
 

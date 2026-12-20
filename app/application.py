@@ -22,6 +22,7 @@ from app.plugin_models import (
     MutationResult,
     ReceiptSnapshot,
 )
+from app.receipt_details import require_receipt_details
 from app.receipt_files import ReceiptRepository
 from app.receipt_workflows import ReceiptWorkflowRepository, fingerprint
 from app.reconciliation import ReconciliationService, has_blocking_issues, item_gross_total
@@ -62,6 +63,8 @@ class ExpenseApplicationService:
                 idempotent_replay=True,
             )
 
+        if request.draft.source_type != "manual" or request.draft.ingestion_method in ("receipt", "email"):
+            require_receipt_details(request.draft)
         payload = request.draft.transaction_payload()
         if request.transaction_id is None:
             transaction = self.transactions.create_draft(payload)

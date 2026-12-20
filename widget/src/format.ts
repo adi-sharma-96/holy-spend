@@ -13,17 +13,22 @@ export function money(
   amount: string | number | null | undefined,
   currency: string,
   locale = document.documentElement.lang || "en-CA",
+  maximumFractionDigits = 2,
 ): string {
   const value = Number(amount || 0);
   try {
     return new Intl.NumberFormat(browserLocale(locale), {
       style: "currency",
       currency,
-      maximumFractionDigits: 2,
+      maximumFractionDigits,
     }).format(value);
   } catch {
     return `${currency} ${value.toFixed(2)}`;
   }
+}
+
+export function unitPrice(amount: string | number | null | undefined, currency: string) {
+  return money(amount, currency, undefined, 6);
 }
 
 export function compactDate(

@@ -210,7 +210,7 @@ class ExpenseDashboardRequest(BaseModel):
     period: DashboardPeriod = DashboardPeriod.MONTH
     recent_limit: int = Field(default=8, ge=1, le=25)
     category_limit: int = Field(default=12, ge=1, le=30)
-    price_change_limit: int = Field(default=12, ge=0, le=30)
+    price_change_limit: int = Field(default=12, ge=0, le=100)
 
 
 class DashboardWindow(BaseModel):

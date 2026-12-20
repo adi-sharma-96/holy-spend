@@ -112,6 +112,9 @@ function defaultTool(toolName: string): Promise<ToolResult> {
     );
   }
   if (toolName === "get_expense_dashboard") return Promise.resolve(result(demoDashboard));
+  if (toolName === "get_product_review_queue" || toolName === "list_product_corrections") {
+    return Promise.resolve(result([]));
+  }
   if (toolName === "get_expense") return Promise.resolve(result(receiptExpense));
   if (toolName === "list_expenses") {
     return Promise.resolve(
@@ -135,6 +138,32 @@ describe("single-resource app lifecycle", () => {
     mocks.hostMode = "fullscreen";
     mocks.hostPlatform = "desktop";
     mocks.hostLocale = "en-CA";
+  });
+
+  it("retries the dashboard at a cached connector's previous maximum", async () => {
+    mocks.callTool.mockImplementation((name: string, args: { request?: { price_change_limit?: number } }) => {
+      if (name === "get_expense_dashboard" && args.request?.price_change_limit === 100) {
+        return Promise.resolve(result({ error: "request.price_change_limit [maximum]: Value 100.0 > maximum 30" }));
+      }
+      return defaultTool(name);
+    });
+    render(<App />);
+    await screen.findByRole("button", { name: /2 to review/i });
+    expect(mocks.callTool).toHaveBeenCalledWith("get_expense_dashboard", {
+      request: expect.objectContaining({ price_change_limit: 30 }),
+    });
+  });
+
+  it("keeps draft review separate from product corrections", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /2 to review/i }));
+    expect(await screen.findByRole("tab", { name: /activity/i })).toHaveClass("active");
+    expect(screen.getByRole("button", { name: "Drafts" })).toHaveClass("active");
+    fireEvent.click(screen.getByText("Receipt batches and product matches"));
+    fireEvent.click(screen.getByRole("button", { name: "Fix matches" }));
+    await waitFor(() => expect(mocks.persistWidgetState).toHaveBeenLastCalledWith(
+      expect.objectContaining({ route: "/matches" }),
+    ));
   });
 
   it("opens manual entry with one tap and exposes no receipt picker", async () => {

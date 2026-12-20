@@ -142,6 +142,14 @@ def readiness_reasons(row: Mapping[str, Any]) -> tuple[str, ...]:
             reasons.append("unverified_package_count")
     elif evidence.quantity.source not in TRUSTED_MEASUREMENTS:
         reasons.append("unverified_quantity")
+    if row.get("_repeat_match") is True:
+        # Only the read-side grouping can grant this exception. Preserve
+        # independent exclusions such as refunds, estimates and broad leaves.
+        reasons = [reason for reason in reasons if reason not in {
+            "unresolved_identity", "unresolved_product_type", "taxonomy_needs_review",
+            "unverified_package_count", "unverified_package_size", "unverified_measurement",
+            "unverified_price_basis", "unverified_quantity",
+        }]
     return tuple(dict.fromkeys(reasons))
 
 

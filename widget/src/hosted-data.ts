@@ -62,7 +62,7 @@ export function trackerData(onExpired: () => void) {
 
   return {
     dashboard: (period: DashboardPeriod, signal?: AbortSignal) =>
-      read<ExpenseDashboard>("dashboard", { period, recent_limit: 12, category_limit: 30, price_change_limit: 24 }, signal),
+      read<ExpenseDashboard>("dashboard", { period, recent_limit: 12, category_limit: 30, price_change_limit: 100 }, signal),
     nutrition: (period: DashboardPeriod, currency: string, protein_detail_offset: number, signal?: AbortSignal) =>
       read<NutritionSummary>("nutrition", { period, currency, protein_detail_offset }, signal),
     transactions: (filters: Query) => read<TransactionListResponse>("transactions", filters),

@@ -1,4 +1,4 @@
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -37,6 +37,7 @@ from app.plugin_models import (
 )
 from app.price_watch import TRACKABLE_PREFIXES, canonical_price_watch_identity
 from app.product_evidence import decide_comparison, readiness_reasons
+from app.repeat_products import match_repeats
 from app.spending import SPENDING_REVIEW_JOIN, SpendingRepository, compare_spending, coverage_for_dates
 
 PERCENT_QUANTUM = Decimal("0.1")
@@ -52,6 +53,19 @@ def _decimal(value: Any) -> Decimal:
     return Decimal(str(value or 0))
 
 
+_REPEAT_COLUMNS = """
+    i.item_role, i.evidence_revision,
+    (select d.decision from product_review_decisions d
+     where d.user_id = i.user_id and d.item_id = i.id and d.issue_key = 'product_data'
+       and d.evidence_revision = i.evidence_revision
+     order by d.created_at desc, d.id desc limit 1) as review_decision,
+    (select count(distinct coalesce(a.variant_id::text, a.concept_id::text,
+                                  a.taxonomy_node_id::text, a.category_id::text))
+     from user_product_aliases a
+     where a.user_id = i.user_id and a.raw_name_normalized = lower(trim(i.raw_name))) as alias_targets,
+"""
+
+
 def _add_coverage(coverage: ComparisonCoverage, row: Any, reasons: tuple[str, ...]) -> None:
     spend = abs(_decimal(row.get("line_total_amount") or 0))
     if reasons:
@@ -62,6 +76,53 @@ def _add_coverage(coverage: ComparisonCoverage, row: Any, reasons: tuple[str, ..
     else:
         coverage.eligible_items += 1
         coverage.eligible_spend += spend
+
+
+def _price_observations(rows: list[dict[str, Any]], coverage: ComparisonCoverage) -> list[dict[str, Any]]:
+    """A split receipt line cannot establish a second purchase or a price trend."""
+    def key(row: dict[str, Any]) -> tuple[Any, ...]:
+        return (row.get("transaction_id"), row.get("product_identity_key"),
+                row.get("normalized_unit"), row.get("currency"))
+
+    counts = Counter(key(row) for row in rows if row.get("transaction_id") and row.get("product_identity_key"))
+    # Reuse a display name only within the same reviewed product and basis.
+    # Keep conflicting names and unverified labels out of the lookup.
+    def series(row: dict[str, Any]) -> tuple[Any, ...]:
+        return (*key(row)[1:], row.get("product_type_key"), row.get("taxonomy_key"))
+
+    names: dict[tuple[Any, ...], set[str]] = defaultdict(set)
+    for row in rows:
+        if (row.get("product_identity_key") and not row.get("_repeat_match")
+                and row.get("normalized_name") and not readiness_reasons(row)):
+            names[series(row)].add(row["normalized_name"])
+    observations = []
+    for row in rows:
+        if counts[key(row)] > 1:
+            _add_coverage(coverage, row, ("multiple_lines_same_purchase",))
+        else:
+            # Product review can confirm an identity but cannot change the
+            # normalized display name. Preserve all original evidence gates.
+            if (not row.get("normalized_name") and row.get("product_identity_key")
+                    and not readiness_reasons(row)):
+                labels = names[series(row)]
+                label = next(iter(labels)) if len(labels) == 1 else row.get("raw_name")
+                row = {**row, "normalized_name": label}
+            observations.append(row)
+    return observations
+
+
+def _price_label(row: dict[str, Any], fallback: str) -> str:
+    name = str(row.get("normalized_name") or fallback)
+    if name.islower():
+        name = name.title()
+    brand = row.get("brand")
+    if brand and brand.casefold() not in name.casefold():
+        name = f"{brand} {name}"
+    raw = str(row.get("raw_name") or "").casefold().split()
+    for word in ("fairtrade", "organic"):
+        if word in raw and word not in name.casefold():
+            name = f"{word.title()} {name}"
+    return name
 
 
 def _quantity_label(row: Any) -> str | None:
@@ -88,6 +149,17 @@ def _quantity_label(row: Any) -> str | None:
     return None
 
 
+def _rounding_margin(row: dict[str, Any]) -> Decimal:
+    # A scale total is rounded to the nearest cent before division by weight.
+    # A printed unit price is already independently observed.
+    if row.get("unit_price_amount") is not None and row.get("unit_price_basis_value") is not None:
+        return Decimal(0)
+    total = abs(_decimal(row.get("line_total_amount")))
+    if not total or row.get("normalized_unit") not in {"kg", "L"}:
+        return Decimal(0)
+    return Decimal("0.005") * _decimal(row["price"]) / total
+
+
 def _percent_delta(current: Decimal, previous: Decimal) -> Decimal | None:
     if previous == 0:
         return None
@@ -95,6 +167,25 @@ def _percent_delta(current: Decimal, previous: Decimal) -> Decimal | None:
         PERCENT_QUANTUM,
         rounding=ROUND_HALF_UP,
     )
+
+
+def _basket_change(products: list[BasketProduct]) -> Decimal | None:
+    """Redistribute excess weight until the final shares respect the cap."""
+    ranked = sorted((p for p in products if p.spend_amount > 0),
+                    key=lambda p: p.spend_amount, reverse=True)
+    if not ranked:
+        return None
+    remaining = Decimal(1)
+    spend = sum((p.spend_amount for p in ranked), Decimal(0))
+    cap = max(BASKET_MAX_PRODUCT_WEIGHT_SHARE, remaining / len(ranked))
+    total = Decimal(0)
+    for product in ranked:
+        weight = min(cap, remaining * product.spend_amount / spend)
+        change = (product.current_price - product.baseline_price) / product.baseline_price
+        total += weight * change * 100
+        remaining -= weight
+        spend -= product.spend_amount
+    return total.quantize(PERCENT_QUANTUM, rounding=ROUND_HALF_UP)
 
 
 def dashboard_window(period: DashboardPeriod, today: date) -> DashboardWindow:
@@ -144,12 +235,16 @@ class DashboardRepository:
         *,
         today: Callable[[], date] = date.today,
         fallback_currency: str = "CAD",
+        match_receipt_repeats: bool = True,
     ) -> None:
         self.conn = conn
         self.user_id = user_id
         self.today = today
         self.fallback_currency = fallback_currency
         self.price_coverage = ComparisonCoverage()
+        # Hosted readers cannot check rejected decisions or conflicting aliases.
+        # Omit those joins and retain only the explicit identity path there.
+        self._repeat_columns = _REPEAT_COLUMNS if match_receipt_repeats else ""
 
     def get_dashboard(self, request: ExpenseDashboardRequest) -> ExpenseDashboard:
         window = dashboard_window(request.period, self.today())
@@ -651,9 +746,10 @@ class DashboardRepository:
         # captured package size - excluded here so a multi-count pack with an
         # under-captured size can't surface as a false per-unit price swing.
         rows = self.conn.execute(
-            """
+            f"""
             /* dashboard:price-changes */
-            select i.normalized_name, node.stable_key as taxonomy_key,
+            select {self._repeat_columns} i.raw_name, t.id as transaction_id, i.brand,
+                   i.normalized_name, node.stable_key as taxonomy_key,
                    node.name as taxonomy_name, t.currency, i.normalized_unit,
                    i.normalized_unit_price_amount as price, t.transaction_date,
                    coalesce(t.merchant_name_normalized, t.merchant_name_raw) as merchant,
@@ -671,9 +767,10 @@ class DashboardRepository:
             where i.user_id = %(user_id)s
               and t.status = 'confirmed'
               and t.transaction_type = 'expense'
+              and i.item_role = 'purchase'
               and t.transaction_date <= %(current_end)s
               and node.stable_key like any(%(trackable_prefixes)s)
-            order by t.transaction_date desc, i.updated_at desc, i.id desc
+            order by t.transaction_date desc, t.created_at desc, t.id desc, i.id desc
             """,
             {
                 "user_id": self.user_id,
@@ -681,18 +778,19 @@ class DashboardRepository:
                 "trackable_prefixes": [f"{prefix}%" for prefix in TRACKABLE_PREFIXES],
             },
         ).fetchall()
+        if self._repeat_columns:
+            rows = match_repeats(rows)
 
+        self.price_coverage = ComparisonCoverage()
         grouped: dict[tuple[str, str, str], list[Any]] = defaultdict(list)
         labels: dict[str, str] = {}
         taxonomy_keys: dict[str, str] = {}
-        for row in rows:
-            identity = canonical_price_watch_identity(
-                row["normalized_name"],
-                row["taxonomy_key"],
-                row["taxonomy_name"],
-                row["normalized_unit"],
+        for row in _price_observations(rows, self.price_coverage):
+            identity = exact_basket_identity(
+                row["normalized_name"], row.get("brand"), row["taxonomy_key"],
+                row["normalized_unit"], row["merchant"],
             )
-            reasons = readiness_reasons(row)
+            reasons = ("awaiting_repeat",) if row.get("_awaiting_repeat") else readiness_reasons(row)
             if identity is None:
                 reasons = (*reasons, "unsupported_product_class")
             if reasons:
@@ -700,7 +798,7 @@ class DashboardRepository:
                 continue
             assert identity is not None
             exact_key = f"product:{row['product_identity_key']}"
-            labels[exact_key] = identity.label
+            labels.setdefault(exact_key, _price_label(row, identity.label))
             taxonomy_keys.setdefault(exact_key, row["taxonomy_key"])
             group = grouped[(exact_key, row["currency"], row["normalized_unit"])]
             if not group or decide_comparison(group[0], row).eligible:
@@ -714,34 +812,18 @@ class DashboardRepository:
             current_row = product_rows[0]
             previous_row = product_rows[1] if len(product_rows) > 1 else None
             best_row = min(product_rows, key=lambda row: _decimal(row["price"]))
-            comparison_row = next(
-                (
-                    row
-                    for row in product_rows
-                    if row is not best_row
-                    and row["merchant"] != best_row["merchant"]
-                    and _decimal(row["price"]) > _decimal(best_row["price"])
-                ),
-                None,
-            )
-            if comparison_row is None:
-                alternatives = [
-                    row
-                    for row in product_rows
-                    if row is not best_row
-                    and _decimal(row["price"]) > _decimal(best_row["price"])
-                ]
-                comparison_row = max(
-                    alternatives,
-                    key=lambda row: _decimal(row["price"]),
-                    default=None,
-                )
             current = _decimal(current_row["price"])
             previous = _decimal(previous_row["price"]) if previous_row else None
             best = _decimal(best_row["price"])
-            comparison = (
-                _decimal(comparison_row["price"]) if comparison_row is not None else best
-            )
+            # Savings describe the last two purchases. An all-time minimum
+            # can be years old and is only a historical reference.
+            delta = _percent_delta(current, previous) if previous is not None else None
+            movement = current - previous if previous is not None else None
+            if (
+                previous_row and movement is not None and previous
+                and abs(movement) <= _rounding_margin(current_row) + _rounding_margin(previous_row)
+            ):
+                movement = delta = Decimal(0)
             changes.append(
                 PriceChange(
                     identity_key=identity_key,
@@ -751,12 +833,8 @@ class DashboardRepository:
                     normalized_unit=normalized_unit,
                     current_price=current,
                     previous_price=previous,
-                    delta_amount=current - previous if previous is not None else None,
-                    delta_percent=(
-                        _percent_delta(current, previous)
-                        if previous is not None
-                        else None
-                    ),
+                    delta_amount=movement,
+                    delta_percent=delta,
                     current_date=current_row["transaction_date"],
                     previous_date=previous_row["transaction_date"] if previous_row else None,
                     current_merchant=current_row["merchant"],
@@ -765,21 +843,10 @@ class DashboardRepository:
                     best_date=best_row["transaction_date"],
                     best_merchant=best_row["merchant"],
                     best_quantity_label=_quantity_label(best_row),
-                    comparison_price=(
-                        comparison if comparison_row is not None else None
-                    ),
-                    comparison_merchant=(
-                        comparison_row["merchant"] if comparison_row is not None else None
-                    ),
-                    savings_amount=comparison - best,
-                    savings_percent=(
-                        (((comparison - best) / comparison) * Decimal("100")).quantize(
-                            PERCENT_QUANTUM,
-                            rounding=ROUND_HALF_UP,
-                        )
-                        if comparison > best and comparison > 0
-                        else Decimal("0")
-                    ),
+                    comparison_price=previous,
+                    comparison_merchant=previous_row["merchant"] if previous_row else None,
+                    savings_amount=max(-(movement or Decimal(0)), Decimal(0)),
+                    savings_percent=max(-(delta or Decimal(0)), Decimal(0)),
                     sample_size=len(product_rows),
                     # Oldest-to-newest so sparklines read left to right.
                     recent_prices=[
@@ -790,8 +857,8 @@ class DashboardRepository:
         changes.sort(
             key=lambda change: (
                 change.previous_price is not None,
-                abs(change.delta_percent or Decimal("0")),
                 change.current_date,
+                abs(change.delta_percent or Decimal("0")),
                 change.identity_key,
             ),
             reverse=True,
@@ -799,7 +866,7 @@ class DashboardRepository:
         return changes[:limit]
 
     def get_personal_basket(self, request: PersonalBasketRequest) -> PersonalBasketIndex:
-        """A cost-of-living index for reviewed exact products. For each
+        """A personal price trend for comparable products. For each
         confirmed identity bought at least twice within a 180-day window,
         compares the average of its earliest purchases against the average
         of its most recent ones (up to BASKET_TREND_SAMPLE_SIZE each side,
@@ -810,7 +877,7 @@ class DashboardRepository:
         so one expensive item can't dominate the number.
         """
         window_end = self.today()
-        window_start = window_end - timedelta(days=BASKET_WINDOW_DAYS)
+        window_start = window_end - timedelta(days=BASKET_WINDOW_DAYS - 1)
         query_params = {
             "user_id": self.user_id,
             "currency": request.currency,
@@ -828,6 +895,7 @@ class DashboardRepository:
             where i.user_id = %(user_id)s
               and t.status = 'confirmed'
               and t.transaction_type = 'expense'
+              and i.item_role = 'purchase'
               and t.currency = %(currency)s
               and t.transaction_date >= %(window_start)s
               and t.transaction_date <= %(window_end)s
@@ -841,16 +909,17 @@ class DashboardRepository:
         total_tracked_spend = _decimal(total_row["total"]) if total_row else Decimal("0")
 
         rows = self.conn.execute(
-            """
+            f"""
             /* dashboard:personal-basket */
-            select i.normalized_name, i.brand, node.stable_key as taxonomy_key,
+            select {self._repeat_columns} i.raw_name, t.id as transaction_id,
+                   i.normalized_name, i.brand, node.stable_key as taxonomy_key,
                    i.normalized_unit, i.normalized_unit_price_amount as price,
                    i.line_total_amount, t.transaction_date,
                    coalesce(t.merchant_name_normalized, t.merchant_name_raw) as merchant,
                    t.currency, i.product_identity_key, i.product_type_key,
                    i.field_provenance, i.classification_review_status, i.normalized_price_is_estimated,
                    i.unit_price_amount, i.unit_price_basis_value,
-                   i.quantity, i.measured_value, i.package_value,
+                   i.quantity, i.unit, i.measured_value, i.measured_unit, i.package_value, i.package_unit,
                    exists(select 1 from transaction_adjustments a
                           where a.item_id = i.id and a.type = 'refund') as has_refund
             from transaction_items i
@@ -859,19 +928,22 @@ class DashboardRepository:
             where i.user_id = %(user_id)s
               and t.status = 'confirmed'
               and t.transaction_type = 'expense'
+              and i.item_role = 'purchase'
               and t.currency = %(currency)s
               and t.transaction_date >= %(window_start)s
               and t.transaction_date <= %(window_end)s
               and node.stable_key like any(%(trackable_prefixes)s)
-            order by t.transaction_date asc
+            order by t.transaction_date asc, t.created_at asc, t.id asc, i.id asc
             """,
             query_params,
         ).fetchall()
+        if self._repeat_columns:
+            rows = match_repeats(rows)
 
         grouped: dict[str, list[Any]] = defaultdict(list)
         labels: dict[str, str] = {}
         comparison_coverage = ComparisonCoverage()
-        for row in rows:
+        for row in _price_observations(rows, comparison_coverage):
             identity = exact_basket_identity(
                 row["normalized_name"],
                 row["brand"],
@@ -879,7 +951,7 @@ class DashboardRepository:
                 row["normalized_unit"],
                 row["merchant"],
             )
-            reasons = readiness_reasons(row)
+            reasons = ("awaiting_repeat",) if row.get("_awaiting_repeat") else readiness_reasons(row)
             if identity is None:
                 reasons = (*reasons, "unsupported_product_class")
             if reasons:
@@ -887,11 +959,10 @@ class DashboardRepository:
                 continue
             assert identity is not None
             exact_key = f"{row['product_identity_key']}@{row['normalized_unit']}"
-            labels[exact_key] = identity.label
+            labels[exact_key] = _price_label(row, identity.label) if row.get("_repeat_match") else identity.label
             group = grouped[exact_key]
             if not group or decide_comparison(group[0], row).eligible:
                 group.append(row)
-                _add_coverage(comparison_coverage, row, ())
             else:
                 _add_coverage(comparison_coverage, row, decide_comparison(group[0], row).reasons)
 
@@ -899,18 +970,23 @@ class DashboardRepository:
         for identity_key, item_rows in grouped.items():
             sample_size = len(item_rows)
             if sample_size < 2:
+                _add_coverage(comparison_coverage, item_rows[0], ("awaiting_repeat",))
                 continue
             take = max(1, min(BASKET_TREND_SAMPLE_SIZE, sample_size // 2))
             baseline_group = item_rows[:take]
             current_group = item_rows[-take:]
             baseline_price = (
                 sum((_decimal(row["price"]) for row in baseline_group), Decimal("0")) / take
-            ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            )
             current_price = (
                 sum((_decimal(row["price"]) for row in current_group), Decimal("0")) / take
-            ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            )
             if baseline_price <= 0:
+                for item in item_rows:
+                    _add_coverage(comparison_coverage, item, ("zero_baseline",))
                 continue
+            for item in item_rows:
+                _add_coverage(comparison_coverage, item, ())
             delta_percent = (
                 ((current_price - baseline_price) / baseline_price) * Decimal("100")
             ).quantize(PERCENT_QUANTUM, rounding=ROUND_HALF_UP)
@@ -922,7 +998,7 @@ class DashboardRepository:
                 BasketProduct(
                     identity_key=identity_key,
                     label=labels[identity_key],
-                    merchant_name=item_rows[0]["merchant"],
+                    merchant_name=(item_rows[0]["merchant"] if len({r["merchant"] for r in item_rows}) == 1 else None),
                     currency=request.currency,
                     normalized_unit=str(item_rows[0]["normalized_unit"]),
                     baseline_price=baseline_price,
@@ -939,17 +1015,7 @@ class DashboardRepository:
         covered_spend = sum((product.spend_amount for product in products), Decimal("0"))
         overall_delta_percent: Decimal | None = None
         if products and covered_spend > 0:
-            cap = covered_spend * BASKET_MAX_PRODUCT_WEIGHT_SHARE
-            weighted_total = Decimal("0")
-            weight_total = Decimal("0")
-            for product in products:
-                weight = min(product.spend_amount, cap)
-                weighted_total += product.delta_percent * weight
-                weight_total += weight
-            if weight_total > 0:
-                overall_delta_percent = (weighted_total / weight_total).quantize(
-                    PERCENT_QUANTUM, rounding=ROUND_HALF_UP
-                )
+            overall_delta_percent = _basket_change(products)
 
         coverage_percent = (
             (covered_spend / total_tracked_spend * Decimal("100")).quantize(
@@ -996,7 +1062,7 @@ class DashboardRepository:
                 )
             )
         comparable_changes = [
-            change for change in price_changes if change.delta_amount is not None
+            change for change in price_changes if change.delta_percent
         ]
         if comparable_changes:
             change = comparable_changes[0]
@@ -1011,10 +1077,10 @@ class DashboardRepository:
             insights.append(
                 DashboardInsight(
                     kind="price",
-                    title=f"{change.label} is {direction} {percent}",
+                    title=f"{change.label} was {direction} {percent}",
                     detail=(
                         f"{change.currency} {change.current_price:.2f}/{change.normalized_unit} "
-                        f"at {change.current_merchant or 'the latest store'}."
+                        f"at {change.current_merchant or 'the latest store'} on {change.current_date}."
                     ),
                     tone="negative" if delta_amount > 0 else "positive",
                 )
@@ -1050,16 +1116,21 @@ class DashboardRepository:
     def get_item_price_history(self, request: ItemPriceHistoryRequest) -> ItemPriceHistory:
         identity_type, identity_value = request.identity_key.split(":", 1)
         identity_uuid = UUID(identity_value) if identity_type in {"variant", "concept"} else None
-        currency_condition = ""
-        query_params: dict[str, Any] = {}
+        end = self.today()
+        history_filter = "and t.transaction_date <= %(end)s"
+        query_params: dict[str, Any] = {"end": end}
+        if identity_type == "basket":
+            history_filter += " and t.transaction_date >= %(start)s"
+            query_params["start"] = end - timedelta(days=BASKET_WINDOW_DAYS - 1)
         if request.currency is not None:
-            currency_condition = "and t.currency = %(currency)s"
+            history_filter += " and t.currency = %(currency)s"
             query_params["currency"] = request.currency
 
         rows = self.conn.execute(
             f"""
             /* dashboard:item-price-history */
-            select t.id as transaction_id, i.id as transaction_item_id,
+            select {self._repeat_columns} i.raw_name,
+                   t.id as transaction_id, i.id as transaction_item_id,
                    t.transaction_date,
                    coalesce(t.merchant_name_normalized, t.merchant_name_raw) as merchant_name,
                    i.normalized_name, i.brand, i.concept_id, i.variant_id,
@@ -1089,14 +1160,17 @@ class DashboardRepository:
             where i.user_id = %(user_id)s
               and t.status = 'confirmed'
               and t.transaction_type = 'expense'
-              {currency_condition}
-            order by t.transaction_date desc, i.updated_at desc, i.id desc
+              and i.item_role = 'purchase'
+              {history_filter}
+            order by t.transaction_date desc, t.created_at desc, t.id desc, i.id desc
             """,
             {
                 "user_id": self.user_id,
                 **query_params,
             },
         ).fetchall()
+        if self._repeat_columns:
+            rows = match_repeats(rows)
 
         target_product_key = identity_value if identity_type == "product" else None
         if identity_type not in {"product", "basket"}:
@@ -1118,7 +1192,7 @@ class DashboardRepository:
         selected_rows: list[dict[str, Any]] = []
         product_label: str | None = None
         comparison_coverage = ComparisonCoverage()
-        for row in rows:
+        for row in _price_observations(rows, comparison_coverage):
             canonical = canonical_price_watch_identity(
                 row["normalized_name"],
                 row["taxonomy_key"],
@@ -1170,11 +1244,11 @@ class DashboardRepository:
             if same_basis is not None and not decide_comparison(same_basis, row).eligible:
                 _add_coverage(comparison_coverage, row, decide_comparison(same_basis, row).reasons)
                 continue
-            if identity_type == "basket":
-                if basket_identity is not None:
+            if product_label is None:
+                if identity_type == "basket" and basket_identity and not row.get("_repeat_match"):
                     product_label = basket_identity.label
-            elif canonical is not None:
-                product_label = canonical.label
+                else:
+                    product_label = _price_label(row, canonical.label if canonical else row["display_name"])
             selected_rows.append(row)
             _add_coverage(comparison_coverage, row, ())
             if len(selected_rows) >= request.limit:

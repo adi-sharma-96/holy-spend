@@ -86,7 +86,6 @@ export function InlineLauncher({
     dashboard?.spend_trend.filter((point) => point.currency === defaultTotal?.currency) || [];
   const latestTrend = trendPoints[trendPoints.length - 1];
   const comparison = defaultTotal?.comparison;
-  const exactProteinCost = nutritionSummary?.protein_cost?.groups.find((group) => group.match_type === "exact");
   const trendMaximum = Math.max(...trendPoints.map((point) => Number(point.amount)), 1);
   const avgPerDay =
     dashboard && defaultTotal
@@ -347,12 +346,8 @@ export function InlineLauncher({
                 {latestTrend ? (
                   <>
                     {latestTrend.period_end ? "Through " + compactDate(latestTrend.period_end) : latestTrend.label} · <strong>{money(latestTrend.amount, latestTrend.currency)}</strong>
-                    {comparison && defaultTotal && (
-                      <small>
-                        {dashboard.window.label} comparison · {money(comparison.current_amount, defaultTotal.currency)}
-                        {" vs "}{money(comparison.previous_amount, defaultTotal.currency)}
-                        {" · "}{comparison.delta_percent == null ? comparison.label : percent(comparison.delta_percent)}
-                      </small>
+                    {comparison && comparison.delta_percent == null && (
+                      <small> · {dashboard.window.label}: {comparison.label}</small>
                     )}
                   </>
                 ) : (
@@ -382,11 +377,11 @@ export function InlineLauncher({
                     return (
                       <span
                         className="inline-price-sig"
-                        key={`${change.identity_key}-${change.normalized_unit}`}
+                        key={`${change.identity_key}-${change.currency}-${change.normalized_unit}`}
                       >
                         <span
                           className={`inline-price-dir ${
-                            movement === undefined ? "" : movement > 0 ? "up" : "down"
+                            !movement ? "" : movement > 0 ? "up" : "down"
                           }`}
                         >
                           <Icon
@@ -395,7 +390,7 @@ export function InlineLauncher({
                                 ? "sparkle"
                                 : movement > 0
                                   ? "arrow-up"
-                                  : "arrow-down"
+                                  : movement < 0 ? "arrow-down" : "chart"
                             }
                             size={14}
                           />
@@ -407,7 +402,7 @@ export function InlineLauncher({
                             {change.current_merchant ? ` at ${change.current_merchant}` : ""}
                           </small>
                         </span>
-                        {movement !== undefined ? (
+                        {movement === 0 ? <span className="inline-price-pct neutral">0%</span> : movement !== undefined ? (
                           <span className={`inline-price-pct ${movement > 0 ? "up" : "down"}`}>
                             {movement > 0 ? "+" : "−"}
                             {percent(change.delta_percent)}
@@ -535,12 +530,6 @@ export function InlineLauncher({
                         <strong>{Math.round(Number(nutritionSummary.coverage_percent))}%</strong>
                         <small>Coverage</small>
                       </span>
-                      {exactProteinCost?.cost_per_100g != null && (
-                        <span>
-                          <small>Protein · exact</small>
-                          <strong>{money(exactProteinCost.cost_per_100g, nutritionSummary.currency)} / 100 g</strong>
-                        </span>
-                      )}
                       <span>
                         <strong>
                           {nutritionSummary.matched_item_count}/{nutritionSummary.total_item_count}

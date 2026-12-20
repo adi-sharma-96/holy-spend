@@ -4215,8 +4215,18 @@ label textarea {
   }
 
   .app-tabs button small {
-    position: absolute;
-    transform: translate(18px, -10px);
+    display: none;
+  }
+
+  .app-header .welcome {
+    min-width: 0;
+    padding-right: 40px;
+    overflow-wrap: anywhere;
+  }
+
+  .app-header .welcome h1 {
+    font-size: 1.05rem;
+    line-height: 1.2;
   }
 
   .price-panel {
@@ -5089,7 +5099,20 @@ label textarea {
   padding: 0.5rem 0;
 }
 
-.protein-cost {
-  padding: 0.75rem 0;
-  overflow-wrap: anywhere;
+
+.tracker-details {
+  margin-top: 1rem;
+  color: var(--text);
+  font-size: .85rem;
+}
+
+.tracker-details > summary {
+  cursor: pointer;
+  padding: .65rem 0;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+
+.tracker-details > div {
+  margin-top: .6rem;
 }

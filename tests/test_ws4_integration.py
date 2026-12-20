@@ -535,8 +535,10 @@ def test_real_https_mcp_browser_embedded_and_logout(
 
                 page.set_viewport_size({"width": 375, "height": 812})
                 page.get_by_role("tab", name="Nutrition", exact=False).click()
-                page.get_by_role("heading", name="Cost per 100 g of purchased protein").wait_for()
-                assert page.get_by_text("$6.00 per 100 g", exact=False).count() > 0
+                # The browser can format Canadian dollars as CA$ or $.
+                protein = page.locator("p.data-footnote").filter(has_text="Protein ·")
+                protein.filter(has_text="$6.00 per 100 g").wait_for()
+                assert page.get_by_text("Purchase evidence and exclusions").count() == 0
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
                 assert page.evaluate("document.cookie") == ""
                 assert page.evaluate("localStorage.length + sessionStorage.length") == 0

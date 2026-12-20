@@ -330,6 +330,8 @@ class FakeBasketConn:
         self.calls.append((sql, params))
         if "dashboard:tracked-total" in sql:
             return FakeResult([{"total": Decimal(self.total_tracked_spend)}])
+        if "dashboard:price-changes" in sql:
+            return FakeResult(self.rows[::-1])
         if "dashboard:personal-basket" in sql:
             return FakeResult(self.rows)
         raise AssertionError(f"Unexpected SQL: {sql}")
@@ -365,6 +367,90 @@ def _basket_row(
     row["normalized_unit_price_amount"] = row["price"]
     row["currency"] = "CAD"
     return row
+
+
+def test_cappuccino_flavoured_yogurt_is_not_a_prepared_drink() -> None:
+    rows = [
+        _basket_row("cappuccino yogurt", "food_dining.groceries.dairy_eggs.yogurt_fermented.greek_yogurt.flavoured",
+                    "kg", "5", "3", date(2026, 7, day))
+        for day in (1, 2)
+    ]
+    repo = DashboardRepository(FakeBasketConn(rows, "6"), USER_ID, today=lambda: date(2026, 7, 27))
+    basket = repo.get_personal_basket(PersonalBasketRequest(currency="CAD"))
+    change, = repo._price_changes(dashboard_window(DashboardPeriod.MONTH, date(2026, 7, 27)), 10)
+    assert basket.products[0].purchase_count == change.sample_size == 2
+
+
+def test_confirmed_identity_with_only_raw_label_still_counts() -> None:
+    rows = [
+        _basket_row("red onions", "food_dining.groceries.produce.vegetables.alliums",
+                    "kg", "3", "3", date(2026, 7, day))
+        for day in (1, 2, 3)
+    ]
+    rows[2].update(normalized_name=None, raw_name="ONIONS RED")
+    rows[1].update(normalized_name=None, raw_name="ONIONS RED", field_provenance={})
+    repo = DashboardRepository(FakeBasketConn(rows, "9"), USER_ID, today=lambda: date(2026, 7, 27))
+    basket = repo.get_personal_basket(PersonalBasketRequest(currency="CAD"))
+    change, = repo._price_changes(dashboard_window(DashboardPeriod.MONTH, date(2026, 7, 27)), 10)
+    assert basket.products[0].purchase_count == change.sample_size == 2
+    assert change.label == "Red Onions"
+    assert rows[2]["normalized_name"] is None
+
+
+def test_deal_is_last_drop_and_not_a_historical_low() -> None:
+    rows = [
+        _basket_row("gala apples", "food_dining.groceries.produce.fruit.apples_pears",
+                    "kg", price, price, date(2026, 7, day), merchant=store)
+        for day, price, store in [(1, "1", "A"), (2, "5", "B"), (3, "4", "C")]
+    ]
+    repo = DashboardRepository(FakeBasketConn(rows), USER_ID)
+    window = dashboard_window(DashboardPeriod.MONTH, date(2026, 7, 27))
+    change, = repo._price_changes(window, 10)
+    assert change.best_price == 1
+    assert change.comparison_merchant == "B"
+    assert change.savings_amount == 1 and change.savings_percent == 20
+    rows.pop()
+    rise, = repo._price_changes(window, 10)
+    assert rise.savings_amount == rise.savings_percent == 0
+    rows[1]["price"] = rows[0]["price"]
+    steady, = repo._price_changes(window, 10)
+    assert not repo._insights([], [], [steady], 0)
+    rows[1]["price"] = Decimal("0.999")
+    rounding, = repo._price_changes(window, 10)
+    assert rounding.savings_amount == rounding.delta_percent == 0
+    assert rounding.current_price == Decimal("0.999")
+    for row in rows:
+        row.update(unit_price_amount=row["price"], unit_price_basis_value=1)
+    printed, = repo._price_changes(window, 10)
+    assert printed.delta_percent == Decimal("-0.1")
+
+
+def test_basket_retains_subcent_changes_and_caps_final_weight() -> None:
+    rows = [
+        _basket_row(name, "food_dining.groceries.produce.fruit.apples_pears",
+                    "kg", price, spend, date(2026, 7, day))
+        for name, spend in [("gala", "99"), ("fuji", "1"), ("pink lady", "1")]
+        for day, price in [(1, "0.004"), (2, "0.008" if name == "gala" else "0.004")]
+    ]
+    repo = DashboardRepository(FakeBasketConn(rows, "202"), USER_ID, today=lambda: date(2026, 7, 27))
+    basket = repo.get_personal_basket(PersonalBasketRequest(currency="CAD"))
+    assert basket.products[0].delta_percent == 100
+    assert basket.overall_delta_percent == 35
+
+
+def test_split_lines_cannot_create_a_repeat_purchase() -> None:
+    rows = [
+        {**_basket_row("gala", "food_dining.groceries.produce.fruit.apples_pears",
+                       "kg", "1", "1", date(2026, 7, 1)), "transaction_id": tx}
+        for tx in ("a", "a", "b")
+    ]
+    repo = DashboardRepository(FakeBasketConn(rows, "3"), USER_ID, today=lambda: date(2026, 7, 27))
+    basket = repo.get_personal_basket(PersonalBasketRequest(currency="CAD"))
+    assert not basket.products
+    assert basket.comparison_coverage.eligible_items == 0
+    assert basket.comparison_coverage.excluded_items == 3
+    change, = repo._price_changes(dashboard_window(DashboardPeriod.MONTH, date(2026, 7, 27)), 10)
+    assert change.sample_size == 1 and change.delta_percent is None
 
 
 def test_calendar_month_window_compares_equal_month_to_date_progress() -> None:
@@ -430,7 +516,7 @@ def test_dashboard_keeps_currencies_separate_and_builds_focused_insights() -> No
     assert response.price_changes[0].sample_size == 1
     assert response.price_changes[0].comparison_price is None
     assert response.price_changes[0].savings_amount == Decimal("0")
-    assert response.price_changes[1].label == "Onions"
+    assert response.price_changes[1].label == "Nova Red Onions"
     assert response.price_changes[1].delta_amount is None
     assert response.price_changes[1].recent_prices == [Decimal("3.67")]
     assert response.price_changes[2].identity_key == "product:gala-apples"
@@ -827,7 +913,7 @@ def test_personal_basket_separates_exact_products_and_weights_by_spend() -> None
 
     for _sql, params in conn.calls:
         assert params["currency"] == "CAD"
-        assert params["window_start"] == date(2026, 1, 28)
+        assert params["window_start"] == date(2026, 1, 29)
         assert params["window_end"] == date(2026, 7, 27)
 
 
@@ -897,7 +983,7 @@ def test_personal_basket_smooths_baseline_and_current_across_multiple_purchases(
     # Current = average of the last 3 purchases (10, 15, 40) = 21.67 - not the
     # raw 40.00 spike on the single latest receipt, which alone would read as
     # a 200% increase instead of the smoothed 116.7%.
-    assert apples.current_price == Decimal("21.67")
+    assert apples.current_price == Decimal("65") / 3
     assert apples.delta_percent == Decimal("116.7")
     assert apples.baseline_date == date(2026, 1, 15)
     assert apples.current_date == date(2026, 7, 20)
