@@ -81,7 +81,6 @@ def _candidate(row: dict[str, Any]) -> str | None:
     if not loose_product(key) and (not brand or name == brand):
         return None
     package = ""
-    count = Decimal(0)
     if row.get("package_value") is not None:
         unit = normalize_unit(row.get("package_unit"))
         count = Decimal(str(row.get("quantity") or 0))
@@ -110,8 +109,10 @@ def _candidate(row: dict[str, Any]) -> str | None:
         # unknown or invalidated fields must never fall back to historical matching.
         return None
     signature = _receipt_signature(raw, name, brand, key)
+    # Quantity already contributes to the unit price. Keep the single-pack
+    # key stable across quantities, retaining pack size and multipack wording.
     parts = [key, signature, name, brand, package, row["normalized_unit"], row["currency"],
-             str(count.normalize()), str(row.get("user_id")), str(row.get("variant_id")),
+             "1" if package else "0", str(row.get("user_id")), str(row.get("variant_id")),
              str(row.get("concept_id"))]
     return "repeat-" + hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
@@ -165,12 +166,24 @@ def match_repeats(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     result[index] = {**receipt, "_repeat_match": True, "product_identity_key": identity,
                                      "product_type_key": kind}
             continue
-        if len({rows[i].get("product_type_key") for i in singles}) > 1:
-            continue
+        kinds = {rows[i].get("product_type_key") for i in singles}
+        if len(kinds) > 1:
+            # Only original untyped produce can form a separate legacy series.
+            # Never assign it the newer type or bypass a real type conflict.
+            if (len(kinds) != 2 or None not in kinds
+                    or not rows[singles[0]]["taxonomy_key"].startswith("food_dining.groceries.produce.")):
+                continue
+            legacy = [i for i in singles if rows[i].get("product_type_key") is None]
+            if any(rows[i].get("field_provenance") for i in legacy):
+                continue
+            if len(legacy) >= 2:
+                for i in legacy:
+                    result[i] = {**rows[i], "_repeat_match": True, "product_identity_key": candidate + "-legacy"}
+            singles = [i for i in singles if rows[i].get("product_type_key") is not None]
         if len(singles) < 2:
             # A complete new receipt can wait for a repeat. Legacy singletons
             # have no field sources and remain available for optional correction.
-            if len(purchases) == 1 and singles and rows[singles[0]].get("field_provenance"):
+            if (len(purchases) == 1 or len(kinds) > 1) and singles and rows[singles[0]].get("field_provenance"):
                 result[singles[0]] = {**rows[singles[0]], "_awaiting_repeat": True}
             continue
         for index in singles:

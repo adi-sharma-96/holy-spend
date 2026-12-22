@@ -120,7 +120,7 @@ def test_canonical_receipt_and_nutrition_keys_preserve_labels() -> None:
 
 
 @pytest.mark.parametrize("change", [
-    {"quantity": 2}, {"user_id": "other"}, {"variant_id": "other"},
+    {"quantity": 0}, {"quantity": 1.5}, {"user_id": "other"}, {"variant_id": "other"},
     {"normalized_name": "Greek yogurt"}, {"normalized_name": "Dahi"},
     {"raw_name": "Mango"}, {"raw_name": "Strawberry"},
 ])
@@ -144,8 +144,10 @@ def test_new_receipt_reuses_only_unambiguous_current_owner_correction() -> None:
     assert decide_comparison(anchor, matched).eligible
     assert matched["field_provenance"] == evidence("observed_receipt")
     assert "product_identity_key" not in receipt
+    twice = {**receipt, "quantity": 2}
+    assert decide_comparison(anchor, match_repeats([corrected, twice])[1]).eligible
     for change in ({"user_id": "two"}, {"review_decision": "rejected"}, {"alias_targets": 2},
-                   {"quantity": 2}, {"product_type_key": "cream"}, {"variant_id": "skim"},
+                   {"package_value": 2, "quantity": 2}, {"product_type_key": "cream"}, {"variant_id": "skim"},
                    {"field_provenance": evidence("estimate")}):
         assert not match_repeats([corrected, {**receipt, **change}])[1].get("product_identity_key")
     conflict = {**corrected, "transaction_id": "c", "product_identity_key": "another"}
@@ -165,3 +167,48 @@ def test_dairy_styles_and_fruit_variants_each_keep_their_own_series() -> None:
     keys = [row["product_identity_key"] for row in match_repeats(rows)]
     assert keys[::2] == keys[1::2]
     assert len(set(keys)) == 3
+
+
+def test_purchase_quantity_does_not_change_package_identity() -> None:
+    from app.product_evidence import decide_comparison
+
+    one = milk(line_total_amount="7.40")
+    two = milk(transaction_id="b", quantity=2, line_total_amount="14.80")
+    left, right = match_repeats([one, two])
+    assert decide_comparison(left, right).eligible
+    assert right["quantity"] == 2 and right["price"] == left["price"]
+    for change in ({"package_value": 2}, {"raw_name": "Milk 2% twin pack 4L"},
+                   {"transaction_id": "a"}, {"has_refund": True}, {"normalized_price_is_estimated": True}):
+        rows = [one, {**two, **change}]
+        assert match_repeats(rows) == rows
+
+
+def produce(tx: int, kind: str | None = None, **updates: Any) -> dict[str, Any]:
+    return milk(transaction_id=tx, normalized_name="Pears", raw_name="Pears", brand=None,
+                taxonomy_key="food_dining.groceries.produce.fruit.pears",
+                package_value=None, package_unit=None, normalized_unit="kg", measured_value=1,
+                measured_unit="kg", product_type_key=kind, field_provenance={
+                    k: {"source": "observed_receipt"} for k in ("identity", "product_type", "measured_value")
+                } if kind else {}, **updates)
+
+
+def test_legacy_produce_and_typed_receipts_repeat_independently() -> None:
+    rows = [produce(1), produce(2), produce(3, "pear"), produce(4, "pear")]
+    a, b, c, d = match_repeats(rows)
+    assert a["product_identity_key"] == b["product_identity_key"]
+    assert c["product_identity_key"] == d["product_identity_key"] != a["product_identity_key"]
+    assert a["product_type_key"] is None and a["field_provenance"] == {}
+    assert match_repeats(rows[::-1]) == [d, c, b, a]
+    assert match_repeats(rows[:3])[-1]["_awaiting_repeat"]
+    assert match_repeats(rows[1:])[0] == rows[1]
+    assert all("product_identity_key" not in row for row in rows)
+
+
+def test_real_conflicts_still_block_mixed_produce() -> None:
+    base = [produce(1), produce(2), produce(3, "pear"), produce(4, "pear")]
+    for extra in (produce(5, "other"), produce(5, "pear", review_decision="rejected"),
+                  produce(5, review_decision="deferred")):
+        assert match_repeats([*base, extra]) == [*base, extra]
+    for extra in (produce(5, evidence_revision=2), produce(5, alias_targets=2),
+                  {**produce(5), "field_provenance": {"identity": {"source": "unknown"}}}):
+        assert match_repeats([*base, extra])[-1] == extra
