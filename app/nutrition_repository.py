@@ -43,14 +43,17 @@ def _decimal(value: Any) -> Decimal:
     return Decimal(str(value or 0))
 
 
+def _lookup_key(row: dict[str, Any]) -> str:
+    return nutrition_identity_key(row["product_name"], row["brand"], row["category_slug"])
+
+
 class NutritionRepository:
     def __init__(self, conn: Any, user_id: UUID) -> None:
         self.conn = conn
         self.user_id = user_id
 
     def get_queue(self, limit: int) -> NutritionQueueResponse:
-        expired = self._expire_out_of_scope()
-        enqueued = self._enqueue_new()
+        expired, enqueued = self._sync_queue()
         rows = self.conn.execute(
             """
             select id, product_name, brand
@@ -71,51 +74,46 @@ class NutritionRepository:
         ]
         return NutritionQueueResponse(enqueued=enqueued, expired=expired, items=items)
 
-    def _expire_out_of_scope(self) -> int:
-        # A row created while an item was classified under groceries stays keyed by
-        # identity_key forever - it's never re-checked against the item's CURRENT
-        # classification. If every purchase-item that ever produced this identity has
-        # since been reclassified out of food_dining.groceries.* (e.g. "cinema
-        # popcorn" corrected from a grocery guess to eating_out.quick_service), the
-        # row is stale: nothing will ever again justify it being in the queue, so it
-        # gets retried forever for a product that was never really groceries. Only
-        # pending/no_match rows are removed - matched rows are left alone since
-        # they're harmless (get_summary() already filters by current classification
-        # independently, so a stray matched row is never shown) and deleting real
-        # fetched nutrition data isn't something to do silently.
-        result = self.conn.execute(
+    def _sync_queue(self) -> tuple[int, int]:
+        # Re-key legacy rows in memory. Keep IDs, retry history and matched evidence intact.
+        items = self.conn.execute(
             """
-            delete from nutrition_lookups nl
-            where nl.owner_user_id = %(user_id)s
-              and nl.status in ('pending', 'no_match')
-              and not exists (
-                  select 1
-                  from transaction_items item
-                  join transactions t on t.id = item.transaction_id
-                  join taxonomy_nodes node on node.id = item.taxonomy_node_id
-                  where item.user_id = nl.owner_user_id
-                    and t.status = 'confirmed'
-                    and node.stable_key like %(grocery_prefix)s
-                    and item.normalized_name is not null
-                    and item.normalized_name <> ''
-                    and (
-                        trim(both '-' from regexp_replace(lower(item.normalized_name), '[^a-z0-9]+', '-', 'g'))
-                            || '::' ||
-                            trim(both '-' from regexp_replace(
-                                lower(case when node.stable_key like %(produce_prefix)s
-                                      then '' else coalesce(item.brand, '') end),
-                                '[^a-z0-9]+', '-', 'g'
-                            ))
-                    ) = nl.identity_key
-              )
-            """,
-            {
-                "user_id": self.user_id,
-                "grocery_prefix": f"{GROCERY_TAXONOMY_PREFIX}%",
-                "produce_prefix": f"{PRODUCE_TAXONOMY_PREFIX}%",
-            },
+            select distinct item.normalized_name as product_name, item.brand, node.stable_key as category_slug
+            from transaction_items item
+            join transactions t on t.id = item.transaction_id and t.user_id = item.user_id
+            join taxonomy_nodes node on node.id = item.taxonomy_node_id
+            where item.user_id = %(user_id)s and t.status = 'confirmed'
+              and node.stable_key like %(prefix)s and trim(item.normalized_name) <> ''
+            order by 1, 2, 3
+            """, {"user_id": self.user_id, "prefix": f"{GROCERY_TAXONOMY_PREFIX}%"},
+        ).fetchall()
+        pending = {_lookup_key(row): row for row in items}
+        existing = self.conn.execute(
+            """select identity_key, product_name, brand, category_slug from nutrition_lookups
+               where owner_user_id = %(user_id)s""", {"user_id": self.user_id},
+        ).fetchall()
+        stale = []
+        active = set(pending)
+        for row in existing:
+            key = _lookup_key(row)
+            pending.pop(key, None)
+            if key not in active:
+                stale.append(row["identity_key"])
+        expired = self.conn.execute(
+            """delete from nutrition_lookups where owner_user_id = %(user_id)s
+               and status in ('pending', 'no_match') and identity_key = any(%(stale)s)""",
+            {"user_id": self.user_id, "stale": stale},
         )
-        return int(result.rowcount)
+        enqueued = self.conn.execute(
+            """
+            insert into nutrition_lookups (owner_user_id, identity_key, product_name, brand, category_slug)
+            select distinct %(user_id)s, identity_key, product_name, brand, category_slug
+            from jsonb_to_recordset(%(items)s) as x(
+                identity_key text, product_name text, brand text, category_slug text)
+            on conflict (owner_user_id, identity_key) do nothing
+            """, {"user_id": self.user_id, "items": Jsonb([dict(row, identity_key=k) for k, row in pending.items()])},
+        )
+        return int(expired.rowcount), int(enqueued.rowcount)
 
     def search_lookups(self, request: SearchNutritionLookupsRequest) -> SearchNutritionLookupsResponse:
         # get_nutrition_queue only ever returns pending/no_match rows, so once an
@@ -154,40 +152,6 @@ class NutritionRepository:
             for row in rows
         ]
         return SearchNutritionLookupsResponse(query=request.query, items=items)
-
-    def _enqueue_new(self) -> int:
-        result = self.conn.execute(
-            """
-            insert into nutrition_lookups (owner_user_id, identity_key, product_name, brand, category_slug)
-            select distinct
-                item.user_id,
-                trim(both '-' from regexp_replace(lower(item.normalized_name), '[^a-z0-9]+', '-', 'g'))
-                    || '::' ||
-                    trim(both '-' from regexp_replace(
-                        lower(case when node.stable_key like %(produce_prefix)s
-                              then '' else coalesce(item.brand, '') end),
-                        '[^a-z0-9]+', '-', 'g'
-                    )),
-                item.normalized_name,
-                item.brand,
-                node.stable_key
-            from transaction_items item
-            join transactions t on t.id = item.transaction_id
-            join taxonomy_nodes node on node.id = item.taxonomy_node_id
-            where item.user_id = %(user_id)s
-              and t.status = 'confirmed'
-              and node.stable_key like %(grocery_prefix)s
-              and item.normalized_name is not null
-              and item.normalized_name <> ''
-            on conflict (owner_user_id, identity_key) do nothing
-            """,
-            {
-                "user_id": self.user_id,
-                "grocery_prefix": f"{GROCERY_TAXONOMY_PREFIX}%",
-                "produce_prefix": f"{PRODUCE_TAXONOMY_PREFIX}%",
-            },
-        )
-        return int(result.rowcount)
 
     def save_result(self, payload: NutritionResultInput) -> NutritionResultResponse:
         if payload.matched:
@@ -327,7 +291,8 @@ class NutritionRepository:
     def _lookups_by_identity(self) -> dict[str, dict[str, Any]]:
         rows = self.conn.execute(
             """
-            select id, identity_key, status, matched_product_name, source, source_ref, nutriments,
+            select id, identity_key, product_name, brand, category_slug, status, matched_product_name,
+                   source, source_ref, nutriments,
                    protein_label, updated_at,
                    nutriscore_grade, nutriscore_source, nova_group, nova_group_estimated,
                    serving_size_g, serving_label
@@ -336,7 +301,11 @@ class NutritionRepository:
             """,
             {"user_id": self.user_id},
         ).fetchall()
-        return {row["identity_key"]: row for row in rows}
+        grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for row in rows:
+            key = _lookup_key(row) if "product_name" in row else row["identity_key"]
+            grouped[key].append(row)
+        return {key: values[0] for key, values in grouped.items() if len(values) == 1}
 
     def _protein_cost(
         self, currency: str, start: date, end: date, lookups: dict[str, dict[str, Any]], offset: int,

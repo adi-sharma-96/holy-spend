@@ -15,8 +15,12 @@ VARIANT_ID = UUID("88888888-8888-8888-8888-888888888888")
 
 class FakeResult:
     def __init__(self, row: dict[str, Any] | None = None, rowcount: int = 1) -> None:
+        self.rows: list[dict[str, Any]] = []
         self.row = row
         self.rowcount = rowcount
+
+    def fetchall(self) -> list[dict[str, Any]]:
+        return self.rows
 
     def fetchone(self) -> dict[str, Any] | None:
         return self.row
@@ -34,9 +38,9 @@ class AliasLookupConn:
 
     def execute(self, sql: str, _params: dict[str, Any]) -> FakeResult:
         self.calls.append(sql)
-        if "a.source = 'user_merchant'" in sql:
-            return FakeResult(self.merchant_row)
-        return FakeResult(self.global_row)
+        result = FakeResult()
+        result.rows = [row for row in (self.merchant_row, self.global_row) if row]
+        return result
 
 
 class RecordingConn:
@@ -51,6 +55,8 @@ class RecordingConn:
 def alias_row(source: str, category_slug: str) -> dict[str, Any]:
     return {
         "source": source,
+        "raw_name_normalized": "milk 2%",
+        "taxonomy_node_id": None,
         "category_id": CATEGORY_ID,
         "category_slug": category_slug,
         "concept_id": CONCEPT_ID,
@@ -128,7 +134,7 @@ def test_alias_falls_back_to_user_global_then_unresolved() -> None:
     )
 
     assert global_result[0].source == "user_global"
-    assert len(global_conn.calls) == 2
+    assert len(global_conn.calls) == 1
     assert unresolved_result[0].unresolved is True
     assert unresolved_result[0].source is None
 
@@ -142,7 +148,7 @@ def test_confirmed_item_learning_writes_merchant_and_user_global_aliases() -> No
     global_sql, global_params = conn.calls[1]
     assert "'user_merchant'" in merchant_sql
     assert "'user_global'" in global_sql
-    assert merchant_params["raw_name"] == "milk 2"
+    assert merchant_params["raw_name"] == "milk 2%"
     assert global_params["concept_id"] == CONCEPT_ID
     assert global_params["variant_id"] == VARIANT_ID
 
@@ -179,3 +185,37 @@ def test_alias_learning_occurs_on_first_confirmation_only() -> None:
 
     assert draft_repo.alias_writes == 1
     assert confirmed_repo.alias_writes == 0
+
+def test_conflicting_equivalent_aliases_are_unresolved() -> None:
+    merchant = dict(alias_row("user_merchant", "dairy"), raw_name_normalized="milk 1000 ml")
+    other = dict(alias_row("user_global", "dairy"), raw_name_normalized="milk 1 l", variant_id=None)
+    repo = TransactionRepository(AliasLookupConn(merchant, other), USER_ID)
+    assert repo.resolve_aliases("store", [AliasResolveItem(raw_name="Milk 1 L")])[0].unresolved
+
+def test_lossy_legacy_alias_cannot_supply_missing_variant_evidence() -> None:
+    for stored, query in [
+        ("farm milk 1l", "Farm Milk+ 1L"),
+        ("farm milk 2", "Farm Milk 2%"),
+        ("farm milk 1 5 l", "Farm Milk 1.5 L"),
+        ("farm milk+ 1l", "Farm Milk 1000 mL"),
+    ]:
+        alias = dict(alias_row("user_global", "dairy"), raw_name_normalized=stored)
+        repo = TransactionRepository(AliasLookupConn(None, alias), USER_ID)
+        assert repo.resolve_aliases(None, [AliasResolveItem(raw_name=query)])[0].unresolved
+
+
+def test_alias_round_trip_preserves_repeated_tokens() -> None:
+    for raw in ("Farm Farm Milk 1L", "Farm Farm Milk+ 1L"):
+        writes = RecordingConn()
+        TransactionRepository(writes, USER_ID).write_alias_for_confirmed_item(
+            transaction(), item().model_copy(update={"brand": "Farm", "raw_name": raw})
+        )
+        for _, params in writes.calls:
+            alias = dict(alias_row("user_global", "dairy"), raw_name_normalized=params["raw_name"])
+            repo = TransactionRepository(AliasLookupConn(None, alias), USER_ID)
+            exact, equivalent, different = repo.resolve_aliases(None, [
+                AliasResolveItem(raw_name=name)
+                for name in (raw, raw.replace("1L", "1000 mL"), raw.removeprefix("Farm "))
+            ])
+            assert exact.variant_id == equivalent.variant_id == VARIANT_ID
+            assert different.unresolved

@@ -1278,44 +1278,31 @@ class TransactionRepository:
         items: list[AliasResolveItem],
     ) -> list[AliasResolution]:
         resolutions: list[AliasResolution] = []
+        aliases = self.conn.execute(
+            """
+            select a.raw_name_normalized, a.source, a.category_id, c.slug as category_slug,
+                   a.taxonomy_node_id, node.stable_key as taxonomy_node_key, a.concept_id, a.variant_id
+            from user_product_aliases a
+            left join categories c on c.id = a.category_id
+            left join taxonomy_nodes node on node.id = a.taxonomy_node_id
+            where a.user_id = %(user_id)s and (
+                (a.merchant_normalized = %(merchant)s and a.source = 'user_merchant')
+                or (a.merchant_id is null and a.merchant_normalized is null and a.source = 'user_global')
+            )
+            """, {"user_id": self.user_id, "merchant": merchant_normalized},
+        ).fetchall()
+        by_key: dict[str, list[dict[str, Any]]] = {}
+        for alias in aliases:
+            by_key.setdefault(normalize_lookup_text(alias["raw_name_normalized"]), []).append(alias)
         for item in items:
             normalized = normalize_lookup_text(item.raw_name)
+            # Normalize stored spellings forward. A lossy legacy spelling
+            # generated from the query could erase a variant marker.
+            matches = by_key.get(normalized, [])
+            targets = {(a["category_id"], a["taxonomy_node_id"], a["concept_id"], a["variant_id"]) for a in matches}
             row = None
-            if merchant_normalized:
-                row = self.conn.execute(
-                    """
-                    select a.source, a.category_id, c.slug as category_slug,
-                           a.taxonomy_node_id, node.stable_key as taxonomy_node_key,
-                           a.concept_id, a.variant_id
-                    from user_product_aliases a
-                    left join categories c on c.id = a.category_id
-                    left join taxonomy_nodes node on node.id = a.taxonomy_node_id
-                    where a.user_id = %(user_id)s
-                      and a.raw_name_normalized = %(raw_name)s
-                      and a.merchant_normalized = %(merchant)s
-                      and a.source = 'user_merchant'
-                    limit 1
-                    """,
-                    {"user_id": self.user_id, "raw_name": normalized, "merchant": merchant_normalized},
-                ).fetchone()
-            if row is None:
-                row = self.conn.execute(
-                    """
-                    select a.source, a.category_id, c.slug as category_slug,
-                           a.taxonomy_node_id, node.stable_key as taxonomy_node_key,
-                           a.concept_id, a.variant_id
-                    from user_product_aliases a
-                    left join categories c on c.id = a.category_id
-                    left join taxonomy_nodes node on node.id = a.taxonomy_node_id
-                    where a.user_id = %(user_id)s
-                      and a.raw_name_normalized = %(raw_name)s
-                      and a.merchant_id is null
-                      and a.merchant_normalized is null
-                      and a.source = 'user_global'
-                    limit 1
-                    """,
-                    {"user_id": self.user_id, "raw_name": normalized},
-                ).fetchone()
+            if len(targets) == 1:
+                row = next((a for a in matches if a["source"] == "user_merchant"), matches[0])
 
             resolutions.append(
                 AliasResolution(
@@ -1848,6 +1835,8 @@ class TransactionRepository:
         source_name = item.raw_name or item.interpreted_name or item.normalized_name
         if not source_name:
             return
+        # AliasResolveItem supplies only raw text. Reserve brand-aware
+        # deduplication for comparisons where the brand is known.
         normalized = normalize_lookup_text(source_name)
         params = {
             "user_id": self.user_id,

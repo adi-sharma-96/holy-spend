@@ -6,6 +6,7 @@ from typing import Any
 from uuid import UUID
 
 from app.models import TransactionSummary
+from app.normalization import product_text
 from app.personal_basket import exact_basket_identity
 from app.plugin_models import (
     BasketProduct,
@@ -37,7 +38,7 @@ from app.plugin_models import (
 )
 from app.price_watch import TRACKABLE_PREFIXES, canonical_price_watch_identity
 from app.product_evidence import decide_comparison, readiness_reasons
-from app.repeat_products import match_repeats
+from app.repeat_products import check_aliases, match_repeats
 from app.spending import SPENDING_REVIEW_JOIN, SpendingRepository, compare_spending, coverage_for_dates
 
 PERCENT_QUANTUM = Decimal("0.1")
@@ -59,10 +60,6 @@ _REPEAT_COLUMNS = """
      where d.user_id = i.user_id and d.item_id = i.id and d.issue_key = 'product_data'
        and d.evidence_revision = i.evidence_revision
      order by d.created_at desc, d.id desc limit 1) as review_decision,
-    (select count(distinct coalesce(a.variant_id::text, a.concept_id::text,
-                                  a.taxonomy_node_id::text, a.category_id::text))
-     from user_product_aliases a
-     where a.user_id = i.user_id and a.raw_name_normalized = lower(trim(i.raw_name))) as alias_targets,
 """
 
 
@@ -748,7 +745,7 @@ class DashboardRepository:
         rows = self.conn.execute(
             f"""
             /* dashboard:price-changes */
-            select {self._repeat_columns} i.raw_name, t.id as transaction_id, i.brand,
+            select {self._repeat_columns} i.raw_name, i.concept_id, i.variant_id, t.id as transaction_id, i.brand,
                    i.normalized_name, node.stable_key as taxonomy_key,
                    node.name as taxonomy_name, t.currency, i.normalized_unit,
                    i.normalized_unit_price_amount as price, t.transaction_date,
@@ -778,8 +775,7 @@ class DashboardRepository:
                 "trackable_prefixes": [f"{prefix}%" for prefix in TRACKABLE_PREFIXES],
             },
         ).fetchall()
-        if self._repeat_columns:
-            rows = match_repeats(rows)
+        rows = self._resolve_price_rows(rows)
 
         self.price_coverage = ComparisonCoverage()
         grouped: dict[tuple[str, str, str], list[Any]] = defaultdict(list)
@@ -865,6 +861,18 @@ class DashboardRepository:
         )
         return changes[:limit]
 
+    def _resolve_price_rows(
+        self, rows: list[dict[str, Any]], start: date | None = None,
+    ) -> list[dict[str, Any]]:
+        # SQL bounds evidence by owner and end date. Resolve once per batch
+        # before trimming observations, so older decisions still apply.
+        if self._repeat_columns:
+            check_aliases(self.conn, self.user_id, rows)
+            rows = match_repeats(rows)
+        if start is not None:
+            return [row for row in rows if row["transaction_date"] >= start]
+        return rows
+
     def get_personal_basket(self, request: PersonalBasketRequest) -> PersonalBasketIndex:
         """A personal price trend for comparable products. For each
         confirmed identity bought at least twice within a 180-day window,
@@ -911,7 +919,7 @@ class DashboardRepository:
         rows = self.conn.execute(
             f"""
             /* dashboard:personal-basket */
-            select {self._repeat_columns} i.raw_name, t.id as transaction_id,
+            select {self._repeat_columns} i.raw_name, i.concept_id, i.variant_id, t.id as transaction_id,
                    i.normalized_name, i.brand, node.stable_key as taxonomy_key,
                    i.normalized_unit, i.normalized_unit_price_amount as price,
                    i.line_total_amount, t.transaction_date,
@@ -930,15 +938,14 @@ class DashboardRepository:
               and t.transaction_type = 'expense'
               and i.item_role = 'purchase'
               and t.currency = %(currency)s
-              and t.transaction_date >= %(window_start)s
+              {"" if self._repeat_columns else "and t.transaction_date >= %(window_start)s"}
               and t.transaction_date <= %(window_end)s
               and node.stable_key like any(%(trackable_prefixes)s)
             order by t.transaction_date asc, t.created_at asc, t.id asc, i.id asc
             """,
             query_params,
         ).fetchall()
-        if self._repeat_columns:
-            rows = match_repeats(rows)
+        rows = self._resolve_price_rows(rows, window_start)
 
         grouped: dict[str, list[Any]] = defaultdict(list)
         labels: dict[str, str] = {}
@@ -1119,9 +1126,10 @@ class DashboardRepository:
         end = self.today()
         history_filter = "and t.transaction_date <= %(end)s"
         query_params: dict[str, Any] = {"end": end}
-        if identity_type == "basket":
+        basket_start = end - timedelta(days=BASKET_WINDOW_DAYS - 1) if identity_type == "basket" else None
+        if basket_start is not None and not self._repeat_columns:
             history_filter += " and t.transaction_date >= %(start)s"
-            query_params["start"] = end - timedelta(days=BASKET_WINDOW_DAYS - 1)
+            query_params["start"] = basket_start
         if request.currency is not None:
             history_filter += " and t.currency = %(currency)s"
             query_params["currency"] = request.currency
@@ -1169,25 +1177,20 @@ class DashboardRepository:
                 **query_params,
             },
         ).fetchall()
-        if self._repeat_columns:
-            rows = match_repeats(rows)
+        rows = self._resolve_price_rows(rows, basket_start)
 
         target_product_key = identity_value if identity_type == "product" else None
+
+        def requested(row: dict[str, Any]) -> bool:
+            if identity_type == "name":
+                return product_text(row["normalized_name"], row["brand"]) == product_text(identity_value, row["brand"])
+            return ((identity_type == "variant" and row["variant_id"] == identity_uuid)
+                    or (identity_type == "concept" and row["concept_id"] == identity_uuid))
+
         if identity_type not in {"product", "basket"}:
-            for row in rows:
-                matches = (
-                    identity_type == "name"
-                    and str(row["normalized_name"] or "").strip().lower()
-                    == identity_value.strip().lower()
-                ) or (
-                    identity_type == "variant" and row["variant_id"] == identity_uuid
-                ) or (
-                    identity_type == "concept" and row["concept_id"] == identity_uuid
-                )
-                if not matches or readiness_reasons(row):
-                    continue
-                target_product_key = row["product_identity_key"]
-                break
+            targets = {r["product_identity_key"] for r in rows if requested(r) and not readiness_reasons(r)}
+            if len(targets) == 1:
+                target_product_key = targets.pop()
 
         selected_rows: list[dict[str, Any]] = []
         product_label: str | None = None
@@ -1215,14 +1218,7 @@ class DashboardRepository:
                 identity_type == "basket"
                 and f"{row['product_identity_key']}@{row['normalized_unit']}" == identity_value
             )
-            matches_requested_name = (
-                target_product_key is None
-                and identity_type in {"name", "variant", "concept"}
-                and ((identity_type == "name" and str(row["normalized_name"] or "").strip().lower()
-                      == identity_value.strip().lower())
-                     or (identity_type == "variant" and row["variant_id"] == identity_uuid)
-                     or (identity_type == "concept" and row["concept_id"] == identity_uuid))
-            )
+            matches_requested_name = target_product_key is None and requested(row) and bool(readiness_reasons(row))
             if not (matches_product or matches_basket or matches_requested_name):
                 continue
             reasons = readiness_reasons(row)

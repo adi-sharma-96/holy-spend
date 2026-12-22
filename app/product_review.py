@@ -12,8 +12,9 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.errors import ConflictError, NotFoundError
+from app.nutrition_identity import nutrition_identity_key
 from app.product_evidence import ItemEvidence, readiness_reasons
-from app.repeat_products import match_repeats
+from app.repeat_products import check_aliases, match_repeats
 from app.repositories import TaxonomyRepository, _normalized_price_fields
 
 PATCH_FIELDS = frozenset(
@@ -163,15 +164,7 @@ class ProductReviewRepository:
                    coalesce(t.merchant_name_normalized, t.merchant_name_raw) as merchant,
                    exists(select 1 from transaction_adjustments a
                           where a.item_id = i.id and a.type = 'refund') as has_refund,
-                   (select n.status from nutrition_lookups n
-                    where n.owner_user_id = i.user_id and n.product_name = i.normalized_name
-                      and n.brand is not distinct from i.brand
-                    order by n.updated_at desc limit 1) as nutrition_status,
-                   (select count(distinct coalesce(a.variant_id::text, a.concept_id::text,
-                                                    a.taxonomy_node_id::text, a.category_id::text))
-                    from user_product_aliases a
-                    where a.user_id = i.user_id and a.raw_name_normalized = lower(trim(i.raw_name))
-                   ) as alias_targets,
+                   i.variant_id, i.concept_id,
                    count(*) over (partition by i.normalized_name, i.brand) as repeat_count,
                    latest_review.decision as review_decision
             from transaction_items i
@@ -186,16 +179,28 @@ class ProductReviewRepository:
             ) latest_review on true
             where i.user_id = %(user_id)s and t.status = 'confirmed'
               and t.transaction_type = 'expense' and i.item_role = 'purchase'
-              and (%(include_suppressed)s or latest_review.decision is null
-                   or latest_review.decision not in ('rejected', 'deferred'))
             """,
-            {"user_id": self.user_id, "include_suppressed": include_suppressed},
+            {"user_id": self.user_id},
         ).fetchall()
         results = []
+        check_aliases(self.conn, self.user_id, rows)
+        statuses: dict[str, list[str]] = {}
+        for lookup in self.conn.execute(
+            """select product_name, brand, category_slug, status from nutrition_lookups
+               where owner_user_id = %(user_id)s""", {"user_id": self.user_id},
+        ).fetchall():
+            key = nutrition_identity_key(lookup["product_name"], lookup["brand"], lookup["category_slug"])
+            statuses.setdefault(key, []).append(lookup["status"])
         for raw, matched in zip(rows, match_repeats(rows), strict=True):
+            # Suppressed rows still veto conflicting matches, as on the dashboard.
+            if not include_suppressed and raw["review_decision"] in ("rejected", "deferred"):
+                continue
             row = dict(raw)
             reasons = [] if matched.get("_awaiting_repeat") else list(readiness_reasons(matched))
-            if row["nutrition_status"] in {"no_match", "error"}:
+            key = nutrition_identity_key(row["normalized_name"], row["brand"], row["taxonomy_key"])
+            matches = statuses.get(key, [])
+            row["nutrition_status"] = matches[0] if len(matches) == 1 else None
+            if len(matches) > 1 or row["nutrition_status"] in {"no_match", "error"}:
                 reasons.append("nutrition_match_needs_review")
             if row["alias_targets"] > 1:
                 reasons.append("conflicting_aliases")

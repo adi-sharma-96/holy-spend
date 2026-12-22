@@ -60,6 +60,8 @@ class FakeDashboardConn:
         self.calls: list[tuple[str, dict[str, Any]]] = []
 
     def execute(self, sql: str, params: dict[str, Any]) -> FakeResult:
+        if "select raw_name_normalized" in sql:
+            return FakeResult([])
         self.calls.append((sql, params))
         if "spending:coverage" in sql:
             return FakeResult([COVERAGE])
@@ -270,6 +272,8 @@ class FakeDashboardConn:
 
 class FakeDashboardConnWithZeroCategory(FakeDashboardConn):
     def execute(self, sql: str, params: dict[str, Any]) -> FakeResult:
+        if "select raw_name_normalized" in sql:
+            return FakeResult([])
         if "dashboard:categories" in sql:
             self.calls.append((sql, params))
             return FakeResult(
@@ -309,6 +313,8 @@ class FakeMerchantConn:
         self.calls: list[tuple[str, dict[str, Any]]] = []
 
     def execute(self, sql: str, params: dict[str, Any]) -> FakeResult:
+        if "select raw_name_normalized" in sql:
+            return FakeResult([])
         self.calls.append((sql, params))
         if "spending:coverage" in sql:
             return FakeResult([COVERAGE])
@@ -327,6 +333,8 @@ class FakeBasketConn:
         self.calls: list[tuple[str, dict[str, Any]]] = []
 
     def execute(self, sql: str, params: dict[str, Any]) -> FakeResult:
+        if "select raw_name_normalized" in sql:
+            return FakeResult([])
         self.calls.append((sql, params))
         if "dashboard:tracked-total" in sql:
             return FakeResult([{"total": Decimal(self.total_tracked_spend)}])
@@ -678,6 +686,8 @@ class FakeDashboardConnTwoUnits(FakeDashboardConn):
     into the key, so both rows share identity_key "product:croissants"."""
 
     def execute(self, sql: str, params: dict[str, Any]) -> FakeResult:
+        if "select raw_name_normalized" in sql:
+            return FakeResult([])
         if "dashboard:item-price-history" in sql:
             self.calls.append((sql, params))
             rows = [
@@ -768,6 +778,8 @@ def test_item_price_history_disambiguates_a_product_that_spans_two_units() -> No
 
 class FakeDashboardConnKnownItems(FakeDashboardConn):
     def execute(self, sql: str, params: dict[str, Any]) -> FakeResult:
+        if "select raw_name_normalized" in sql:
+            return FakeResult([])
         if "dashboard:search-known-items" in sql:
             self.calls.append((sql, params))
             return FakeResult(
@@ -925,7 +937,7 @@ def test_personal_basket_smooths_baseline_and_current_across_multiple_purchases(
             "kg",
             "10.00",
             "10.00",
-            date(2026, 1, 15),
+            date(2026, 1, 29),
         ),
         _basket_row(
             "honeycrisp apples",
@@ -985,7 +997,7 @@ def test_personal_basket_smooths_baseline_and_current_across_multiple_purchases(
     # a 200% increase instead of the smoothed 116.7%.
     assert apples.current_price == Decimal("65") / 3
     assert apples.delta_percent == Decimal("116.7")
-    assert apples.baseline_date == date(2026, 1, 15)
+    assert apples.baseline_date == date(2026, 1, 29)
     assert apples.current_date == date(2026, 7, 20)
 
 

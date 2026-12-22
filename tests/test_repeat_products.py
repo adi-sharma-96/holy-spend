@@ -101,3 +101,67 @@ def test_receipt_detail_gate_uses_observations_without_product_approval() -> Non
     draft.items[0].field_provenance.package_size.source = EvidenceSource.ESTIMATE
     with pytest.raises(ValidationReferenceError, match="package_size"):
         require_receipt_details(draft)
+
+def test_canonical_receipt_and_nutrition_keys_preserve_labels() -> None:
+    from app.normalization import normalize_lookup_text, product_text
+    from app.nutrition_identity import nutrition_identity_key
+
+    first = milk(raw_name="O’Neil’s Milk 1000mL", normalized_name="O’Neil’s  O’Neil’s Milk 1 L",
+                 brand="O'Neil's", package_value=1)
+    second = milk(transaction_id="b", raw_name="O'Neil's Milk 1 L",
+                  normalized_name="O'Neil's milk 1000 ml", brand="O’Neil’s", package_value=1000, package_unit="ml")
+    left, right = match_repeats([first, second])
+    assert left["product_identity_key"] == right["product_identity_key"]
+    for key in (normalize_lookup_text, nutrition_identity_key):
+        assert key(first["normalized_name"], first["brand"]) == key(second["normalized_name"], second["brand"])
+    assert left["normalized_name"] == first["normalized_name"]
+    assert product_text("Farm Farmhouse", "Farm") == "farm farmhouse"
+    assert len({product_text(s) for s in ("1 L", "1 kg", "1 ct")}) == 3
+
+
+@pytest.mark.parametrize("change", [
+    {"quantity": 2}, {"user_id": "other"}, {"variant_id": "other"},
+    {"normalized_name": "Greek yogurt"}, {"normalized_name": "Dahi"},
+    {"raw_name": "Mango"}, {"raw_name": "Strawberry"},
+])
+def test_different_evidence_keeps_series_separate(change: dict[str, Any]) -> None:
+    rows = [milk(), milk(transaction_id="b", **change)]
+    assert match_repeats(rows) == rows
+
+
+def test_new_receipt_reuses_only_unambiguous_current_owner_correction() -> None:
+    from app.product_evidence import decide_comparison
+
+    def evidence(source: str) -> dict[str, Any]:
+        return {k: {"source": source} for k in ("identity", "product_type", "brand", "package_size", "package_count")}
+
+    corrected = milk(user_id="one", product_identity_key="confirmed", product_type_key="milk",
+                     classification_review_status="reviewed", review_decision="confirmed",
+                     evidence_revision=2, field_provenance=evidence("user_confirmed"))
+    receipt = milk(user_id="one", transaction_id="b", raw_name="Milk 2% 4000 ml",
+                   field_provenance=evidence("observed_receipt"))
+    anchor, matched = match_repeats([corrected, receipt])
+    assert decide_comparison(anchor, matched).eligible
+    assert matched["field_provenance"] == evidence("observed_receipt")
+    assert "product_identity_key" not in receipt
+    for change in ({"user_id": "two"}, {"review_decision": "rejected"}, {"alias_targets": 2},
+                   {"quantity": 2}, {"product_type_key": "cream"}, {"variant_id": "skim"},
+                   {"field_provenance": evidence("estimate")}):
+        assert not match_repeats([corrected, {**receipt, **change}])[1].get("product_identity_key")
+    conflict = {**corrected, "transaction_id": "c", "product_identity_key": "another"}
+    assert not match_repeats([corrected, conflict, receipt])[-1].get("product_identity_key")
+    reversed_row = milk(user_id="one", evidence_revision=3)
+    assert not match_repeats([reversed_row, receipt])[-1].get("product_identity_key")
+
+def test_dairy_styles_and_fruit_variants_each_keep_their_own_series() -> None:
+    rows: list[dict[str, Any]] = []
+    for kind, flavour in (("greek", "mango"), ("dahi", "mango"), ("greek", "cherry")):
+        for _ in range(2):
+            rows.append(milk(
+                transaction_id=len(rows) + 1, normalized_name=f"Farm {kind} {flavour}",
+                raw_name=f"{kind} {flavour}", normalized_unit="kg", package_value=1, package_unit="kg",
+                taxonomy_key=f"food_dining.groceries.dairy_eggs.yogurt_fermented.{kind}",
+            ))
+    keys = [row["product_identity_key"] for row in match_repeats(rows)]
+    assert keys[::2] == keys[1::2]
+    assert len(set(keys)) == 3

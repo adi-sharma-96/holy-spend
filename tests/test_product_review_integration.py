@@ -10,7 +10,8 @@ from psycopg.rows import dict_row
 from app.dashboard import DashboardRepository
 from app.errors import ConflictError, NotFoundError, ValidationReferenceError
 from app.models import TransactionDraftCreate, TransactionItemCreate, TransactionItemUpdate
-from app.plugin_models import ItemPriceHistoryRequest
+from app.nutrition_repository import NutritionRepository
+from app.plugin_models import ItemPriceHistoryRequest, PersonalBasketRequest
 from app.product_evidence import readiness_reasons
 from app.product_review import (
     ProductReviewRepository,
@@ -489,3 +490,77 @@ def test_bulk_preview_excludes_related_variant_and_preserves_financial_totals() 
     with psycopg.connect(ADMIN_URL, row_factory=dict_row) as admin:
         admin.execute("delete from auth.users where id=%s", (owner,))
         admin.commit()
+
+def test_equivalent_sizes_share_one_owner_nutrition_lookup() -> None:
+    assert ADMIN_URL and RUNTIME_URL
+    owner = uuid4()
+    with psycopg.connect(ADMIN_URL, row_factory=dict_row) as admin:
+        _user(admin, owner)
+        _item(admin, owner, raw_name="Apple 1 kg")
+        _item(admin, owner, raw_name="Apple 1000 g")
+    with psycopg.connect(RUNTIME_URL, row_factory=dict_row) as runtime:
+        _context(runtime, owner)
+        repo = NutritionRepository(runtime, owner)
+        assert repo.get_queue(10).enqueued == 1
+        assert repo.get_queue(10).enqueued == 0
+        assert list(repo._lookups_by_identity()) == ["apple-1-kg::"]
+
+@pytest.mark.parametrize("old_evidence", ["correction", "conflict", "rejected"])
+def test_basket_uses_old_evidence_but_only_counts_recent_observations(old_evidence: str) -> None:
+    assert ADMIN_URL and RUNTIME_URL
+    owner, other = uuid4(), uuid4()
+    recent: set[UUID] = set()
+    with psycopg.connect(ADMIN_URL, row_factory=dict_row) as admin:
+        _user(admin, owner)
+        _user(admin, other)
+
+        def purchase(user: UUID, age: int, identity: str | None) -> UUID:
+            tx, line = _item(admin, user, raw_name="Honeycrisp apples")
+            admin.execute("update transactions set transaction_date=current_date-%s where id=%s", (age, tx))
+            admin.execute(
+                """update transaction_items set product_identity_key=%s, product_type_key='apple',
+                   classification_source='user', classification_review_status='reviewed',
+                   classification_reviewed_at=now(), normalized_price_is_estimated=false,
+                   field_provenance=jsonb_build_object(
+                       'identity', jsonb_build_object('source', %s::text),
+                       'product_type', jsonb_build_object('source', 'user_confirmed'),
+                       'quantity', jsonb_build_object('source', 'observed_receipt'))
+                   where id=%s""",
+                (identity, "user_confirmed" if identity else "observed_receipt", line),
+            )
+            return line
+
+        purchase(owner, 250, "reviewed-apple")
+        purchase(other, 240, "other-owner")
+        purchase(owner, -2, "future")
+        if old_evidence == "conflict":
+            purchase(owner, 220, "different-apple")
+        rejected = purchase(owner, 210, None) if old_evidence == "rejected" else None
+        recent = {purchase(owner, days, None) for days in (179, 1)}
+
+    with psycopg.connect(RUNTIME_URL, row_factory=dict_row) as runtime:
+        review = _context(runtime, owner)
+        if rejected:
+            preview = review.preview(ReviewPreviewRequest(item_id=rejected, patch=ReviewPatch()))
+            review.decide(ReviewDecisionRequest(
+                item_id=rejected, patch=ReviewPatch(), operation_id=uuid4(),
+                decision="rejected", reason="Wrong variety",
+                expected_revisions={rejected: preview.affected[0]["revision"]},
+            ))
+        today = runtime.execute("select current_date as day").fetchone()
+        assert today
+        for enabled in (True, False):
+            repo = DashboardRepository(runtime, owner, today=lambda: today["day"], match_receipt_repeats=enabled)
+            basket = repo.get_personal_basket(PersonalBasketRequest(currency="CAD"))
+            history = repo.get_item_price_history(
+                ItemPriceHistoryRequest(identity_key="basket:reviewed-apple@each", currency="CAD")
+            )
+            assert basket.total_tracked_spend == 10
+            points = {point.transaction_item_id for series in history.series for point in series.points}
+            if enabled and old_evidence == "correction":
+                assert [p.identity_key for p in basket.products] == ["reviewed-apple@each"]
+                assert basket.covered_spend == 10
+                assert points == recent
+            else:
+                assert not basket.products
+                assert not points

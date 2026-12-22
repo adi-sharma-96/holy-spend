@@ -109,7 +109,7 @@ def test_get_queue_expires_rows_whose_items_left_the_grocery_taxonomy() -> None:
     # (real fetched nutrition data) are never silently removed, even if their item
     # also left scope.
     assert "status in ('pending', 'no_match')" in delete_sql
-    assert "not exists" in delete_sql
+    assert "identity_key = any" in delete_sql
     assert delete_params["user_id"] == USER_ID
 
 

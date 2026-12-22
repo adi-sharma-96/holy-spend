@@ -1,6 +1,8 @@
 import re
 from dataclasses import dataclass
 
+from app.normalization import product_text
+
 
 @dataclass(frozen=True)
 class PriceWatchIdentity:
@@ -327,7 +329,7 @@ def canonical_price_watch_identity(
     appear in TRACKABLE_PREFIXES.
     """
 
-    name = f" {str(normalized_name or '').strip().lower()} "
+    name = f" {product_text(normalized_name)} "
     key = str(taxonomy_key or "").strip().lower()
     unit = str(normalized_unit or "").strip()
 
