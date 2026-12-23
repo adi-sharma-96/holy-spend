@@ -1,5 +1,7 @@
 # Connect ChatGPT
 
+Use one Holy Spend connection at `/mcp` for all workflows. Refresh the tool list on existing connections, including legacy profile URLs. Check for `capture_receipt`, `start_receipt_batch`, `check_emails_processed` and `get_nutrition_queue`.
+
 ChatGPT reaches your server through OpenAI's Secure MCP Tunnel: an
 outbound-only connection, so your server never needs a public domain for
 this. If you deployed the `tunnel` service from the [Railway

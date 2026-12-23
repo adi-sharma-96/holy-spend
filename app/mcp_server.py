@@ -9,7 +9,7 @@ from uuid import UUID, uuid5
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
-from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
+from mcp.types import CallToolResult, TextContent, ToolAnnotations
 
 from app.analytics import AnalyticsQueryCompiler, AnalyticsRepository
 from app.application import ExpenseApplicationService
@@ -227,21 +227,6 @@ def _widget_html() -> str:
 </main></body></html>"""
 
 
-COMMON = frozenset({
-    "capture_receipt", "confirm_expense", "save_expense_draft", "validate_expense", "list_expenses",
-    "get_expense", "search_known_items", "get_item_price_history", "get_expense_analytics",
-    "get_nutrition_summary", "open_expense_tracker", "open_hosted_tracker", "search_taxonomy",
-    "create_receipt_draft_from_file", "correct_confirmed_expense",
-})
-WIDGET = frozenset({
-    "get_expense_dashboard", "get_personal_basket_index", "get_merchant_breakdown", "get_expense_taxonomy",
-    "delete_expense", "get_receipt_download_url", "delete_receipt_file",
-    "get_product_review_queue", "list_product_corrections", "get_product_correction_history",
-    "preview_product_correction", "decide_product_review", "reverse_product_correction",
-    "get_receipt_batch", "record_receipt_progress",
-})
-
-
 def tool_scopes(name: str) -> set[str]:
     if name in {"get_expense_taxonomy", "search_taxonomy", "get_taxonomy_branch", "get_taxonomy_manifest"}:
         return {"taxonomy:read"}
@@ -297,25 +282,6 @@ class SpendMCP(FastMCP[None]):
                     raise ValueError("Missing MCP permissions")
         return await super().call_tool(name, arguments)
 
-    async def list_tools(self) -> list[Tool]:
-        tools = await super().list_tools()
-        context = self.get_context()
-        try:
-            request = context.request_context.request
-        except ValueError:  # Direct SDK inventory outside an HTTP request
-            return tools
-        profile = request.query_params.get("profile") if request else None
-        if profile == "full":
-            return tools
-        if profile == "text":
-            return [tool for tool in tools if tool.name in COMMON]
-        if profile == "chat":
-            tools = [tool for tool in tools if tool.name in COMMON or tool.name in WIDGET]
-        for tool in tools:
-            if tool.name not in COMMON:
-                tool.meta = {**(tool.meta or {}), "ui": {"visibility": ["app"]}, "openai/visibility": "private"}
-        return tools
-
 
 def create_mcp_server(settings: Settings) -> FastMCP[None]:
     resolver = SingleUserPrincipalResolver(settings)
@@ -342,7 +308,11 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
             "and disclose that the original was not stored. Never repeat download URLs. "
             "Report persisted status. Confirm a draft only with explicit approval for its reviewed_revision "
             "and acknowledged warnings. Keep wallet events separate. For batches register attachments via "
-            "start_receipt_batch, resume with get_receipt_batch, retry only incomplete files. Never ask for IDs. "
+            "start_receipt_batch and mark each extracting via record_receipt_progress before saving its draft. "
+            "Resume with get_receipt_batch, retry only incomplete files. Never ask for IDs. "
+            "For inbox imports, check_emails_processed before claiming each new message with "
+            "claim_email_for_processing. Record outcomes with record_email_processed. "
+            "Use get_nutrition_summary for reports and get_nutrition_queue for enrichment. "
             "Use open_expense_tracker for tracker requests, default overview. Keep currencies separate."
         ),
         streamable_http_path="/mcp",

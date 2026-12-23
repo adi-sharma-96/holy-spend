@@ -31,7 +31,7 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
-from test_receipt_workflows_integration import MemoryStorage, receipt
+from test_receipt_workflows_integration import MemoryStorage, draft, receipt
 
 import app.db as db
 import app.hosted_tracker as hosted
@@ -602,7 +602,7 @@ def test_routine_capture(
     async def exercise(origin: str, pat: str, private: Settings) -> None:
         async with (
             httpx.AsyncClient(verify=False, timeout=45, headers={"Authorization": f"Bearer {pat}"}) as client,
-            streamable_http_client(f"{origin}/mcp?profile=chat", http_client=client) as (read, write, _),
+            streamable_http_client(f"{origin}/mcp", http_client=client) as (read, write, _),
             ClientSession(read, write) as session,
         ):
             await session.initialize()
@@ -614,15 +614,28 @@ def test_routine_capture(
             }
             assert callers and callers <= {t.name for t in tools
                                            if "app" in (t.meta or {}).get("ui", {}).get("visibility", ["app"])}
-            visible = {t.name for t in tools if (t.meta or {}).get("openai/visibility") != "private"}
-            assert visible == mcp.COMMON
-            async with (
-                streamable_http_client(f"{origin}/mcp?profile=text", http_client=client) as (tr, tw, _),
-                ClientSession(tr, tw) as text_session,
-            ):
-                await text_session.initialize()
-                assert {t.name for t in (await text_session.list_tools()).tools} == visible
-                assert not (await text_session.call_tool("open_expense_tracker", arguments={})).isError
+            names = {t.name for t in tools}
+            assert {
+                "capture_receipt", "create_receipt_draft_from_file", "start_receipt_batch",
+                "get_receipt_batch", "record_receipt_progress", "confirm_receipt_batch_attachment",
+                "get_receipt_recovery_work", "get_receipt_document_timeline", "retry_receipt_cleanup",
+                "check_email_processed", "check_emails_processed", "claim_email_for_processing",
+                "record_email_processed", "get_nutrition_queue", "save_nutrition_result",
+                "get_nutrition_summary", "nutrition_lookup_usda", "nutrition_lookup_off",
+                "open_expense_tracker", "open_hosted_tracker", "get_personal_basket_index",
+            } <= names
+            for tool in tools:
+                meta = tool.meta or {}
+                assert meta.get("openai/visibility") != "private"
+                assert "model" in meta.get("ui", {}).get("visibility", ["model"])
+            for profile in ("chat", "text", "full"):
+                async with (
+                    streamable_http_client(f"{origin}/mcp?profile={profile}", http_client=client) as (tr, tw, _),
+                    ClientSession(tr, tw) as legacy,
+                ):
+                    await legacy.initialize()
+                    assert (await legacy.list_tools()).tools == tools
+            assert not (await session.call_tool("open_expense_tracker", arguments={})).isError
             args: dict[str, Any] = {
                 "file": {"file_id": "1", "download_url": "https://example.test"},
                 "receipt": {
@@ -748,9 +761,45 @@ def test_routine_capture(
                     assert held["expense"]["transaction"]["status"] == "draft"
                     assert held["validation"]["warning_digest"]
                     assert "line_price_conflict" in {i["code"] for i in held["validation"]["issues"]}
-            # Direct legacy calls still work outside compact discovery.
+            await exercise_batch_and_email(session)
             assert not (await session.call_tool("get_receipt_document_timeline",
                                                 arguments={"transaction_id": tx["id"]})).isError
 
     with authenticated_mcp(ledger, tmp_path, monkeypatch, auto=auto) as connection:
         asyncio.run(exercise(*connection))
+
+
+async def exercise_batch_and_email(session: ClientSession) -> None:
+    async def call(name: str, **args: Any) -> dict[str, Any]:
+        result = await session.call_tool(name, arguments=args)
+        assert not result.isError and result.structuredContent, result.content
+        return result.structuredContent
+
+    message = {"message_id": f"mail-{uuid4()}"}
+    assert (await call("claim_email_for_processing", request=message))["claimed"]
+    assert not (await call("claim_email_for_processing", request=message))["claimed"]
+    payload = {
+        "client_batch_id": str(uuid4()), "authorization_source": "Draft both receipts",
+        "attachments": [{"client_attachment_id": str(uuid4()), "operation_id": str(uuid4())} for _ in range(2)],
+    }
+    batch = await call("start_receipt_batch", payload=payload)
+    assert len(batch["attachments"]) == 2
+    saved = []
+    for index, attachment in enumerate(batch["attachments"], start=10):
+        await call("record_receipt_progress", payload={
+            "batch_id": batch["id"], "attachment_id": attachment["id"], "status": "extracting",
+        })
+        result = await call(
+            "create_receipt_draft_from_file", batch_id=batch["id"], attachment_id=attachment["id"],
+            operation_id=attachment["operation_id"], draft=draft(index).model_dump(mode="json", exclude_none=True),
+            file={"file_id": str(index), "download_url": "https://example.test"},
+        )
+        assert result["expense"]["transaction"]["status"] == "draft"
+        saved.append(result["expense"]["transaction"]["id"])
+    assert len(set(saved)) == 2
+    resumed = await call("get_receipt_batch", batch_id=batch["id"])
+    assert resumed["counts"]["draft_saved"] == 2
+    assert (await call("start_receipt_batch", payload=payload))["id"] == batch["id"]
+    await call("record_email_processed", request={**message, "status": "drafted", "transaction_id": saved[0]})
+    checked = await call("check_emails_processed", request={"message_ids": [message["message_id"]]})
+    assert checked["results"][0]["record"]["transaction_id"] == saved[0]

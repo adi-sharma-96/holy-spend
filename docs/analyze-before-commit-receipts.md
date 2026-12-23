@@ -67,22 +67,19 @@ refresh connector discovery. Previously confirmed purchases remain recorded.
 
 ## MCP discovery and callers
 
-Configure the authenticated gateway URL according to the client. Preserve
-the query string through the tunnel or proxy and refresh discovery after
-switching. Profiles change listing only. They never grant access.
+Use one authenticated `/mcp` connection per host for routine capture, batches,
+document recovery, email processing, nutrition, analytics and the widget.
+Existing `?profile=chat`, `?profile=text` and `?profile=full` URLs list the same
+tools. Refresh cached discovery after upgrading. Every client now receives
+the full catalog, including any enabled optional features. Each call still
+requires its own permissions.
 
-| Client or task | Endpoint | Advertised with hosted tracker enabled |
-| --- | --- | --- |
-| ChatGPT or another widget host honoring UI visibility | `/mcp?profile=chat` | 15 model tools and 15 app-only tools |
-| Widget host ignoring visibility | `/mcp?profile=chat` | All 30 tools, preserving every widget control |
-| Text-only client, including clients ignoring visibility | `/mcp?profile=text` | 15 routine tools, no widget-only actions |
-| Email or nutrition automation, specialized chat, batch recovery or document history | `/mcp?profile=full` | All 55 tools visible |
-| Existing connector without a profile | `/mcp` | 55 descriptors, 15 model tools when visibility is honored |
+The host needs a mailbox integration to read messages. Holy Spend tracks
+message IDs, claims and processing outcomes. If a host lacks native file
+input, use the extracted draft path above. Text-only clients can request
+the overview summary without rendering the widget.
 
-Without hosted tracking each count of model or total tools drops by one.
-If a host lacks native file input, use the extracted draft path above.
-Text-only clients can still request the overview. The widget controls need
-the chat, default or full profile. Queue synchronization requires both
+Queue synchronization requires both
 `transactions:read` and `transactions:write`. Hosted launch requires write access in addition
 to `transactions:read` and `analytics:read` because it stores credentials.
 The overview itself keeps its read permissions.

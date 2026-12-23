@@ -11,7 +11,7 @@ resolves the owner; never ask for, invent, or pass a user ID.
 ## Choose the workflow
 
 - For one clean original purchase, read the attachment visually and use `capture_receipt` once with the native file and facts. Report the returned status, merchant, date, currency and total. Stop if already confirmed. Otherwise ask for approval of this exact draft and use the returned validation. Never request or set standing consent through chat.
-- For several receipts, call `start_receipt_batch` first with one stable attachment and operation ID per file and record the user's authorization scope. Process at most four attachments at once. Use `get_receipt_batch` after interruption; its persisted statuses and transaction links, rather than chat memory, determine what remains. Save extraction, clarification and failure progress with `record_receipt_progress`. Ask one combined question for genuine uncertainties and continue resolvable attachments.
+- For several receipts, call `start_receipt_batch` first with one stable attachment and operation ID per file and record the user's authorization scope. Process at most four attachments at once. Use `get_receipt_batch` after interruption; its persisted statuses and transaction links, rather than chat memory, determine what remains. Use `record_receipt_progress` to mark each attachment `extracting` before saving its draft and to record clarifications or failures. Ask one combined question for genuine uncertainties and continue resolvable attachments.
 - For another document of a reviewed order, use `get_receipt_document_timeline` and `attach_receipt_version_from_file` with the confirmed transaction's current revision and explicit approval. A financial correction still uses `correct_confirmed_expense`. Record source facts with `record_receipt_document_event`; wallet refunds, top-ups and uses are payment movements, not new purchases.
 - For a purchase without a receipt, use the manual-entry editor or save a manual draft directly.
 - For corrections, load the current confirmed expense, preserve its latest revision, present the complete replacement and reason, then use `correct_confirmed_expense` only after explicit approval.
@@ -21,7 +21,7 @@ resolves the owner; never ask for, invent, or pass a user ID.
 
 1. Read the source visually. Recheck merchant, date, currency, charged lines and total. Ask once for all remaining essentials. Leave unknown brand, variant and size blank. Record printed and owner-supplied evidence separately.
 2. For routine capture provide a specific product type when supported. The server resolves taxonomy and aliases. No preliminary discovery, history or validation calls are needed.
-3. For draft-only, adjusted, uncertain or batch workflows use the following detailed path. Use `search_taxonomy` as needed or `unclassified.needs_review` for unknown products. The full connector profile exposes specialized tools.
+3. For draft-only, adjusted, uncertain or batch workflows use the following detailed path. Use `search_taxonomy` as needed or `unclassified.needs_review` for unknown products. Use the same Holy Spend connection for batch, email, nutrition and recovery tools.
 4. Preserve the raw merchant and item text. Add normalized or interpreted names separately.
 5. Extract, when visible: transaction date, merchant, currency, receipt number,
    items, quantities, measured weight or volume, repeated package size, printed
