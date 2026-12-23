@@ -40,6 +40,7 @@ from app.receipt_workflows import (
     ReceiptWorkflowRepository,
     VersionAttachInput,
 )
+from app.routine_receipt import RoutineReceipt
 
 ADMIN_URL = os.getenv("TEST_ADMIN_DATABASE_URL")
 RUNTIME_URL = os.getenv("TEST_DATABASE_URL")
@@ -754,3 +755,90 @@ def test_repeats_flow_from_receipts_to_both_price_views_and_history(seeded: None
         assert conn.execute(
             "select count(*) as n from transaction_items where product_identity_key is not null"
         ).fetchone()["n"] == 0
+
+
+@pytest.mark.parametrize(("leaf", "label", "historical", "name", "unit"), [
+    (LEAF.removesuffix("apples") + "pears", "Pears", "pear", "Pears", "kg"),
+    ("food_dining.groceries.dairy_eggs.yogurt_fermented.greek_yogurt.flavoured",
+     "Flavoured Greek Yogurt", "greek_yogurt.flavoured", "Mango Greek Yogurt", "g"),
+    ("food_dining.groceries.pantry_cooking.spreads.peanut_butter",
+     "Peanut Butter", "peanut_butter", "Crunchy Peanut Butter", "g"),
+    ("housing_utilities.household_operations.laundry_supplies",
+     "Laundry Supplies", "laundry_supplies", "Unscented Laundry Detergent", "ml"),
+])
+@pytest.mark.parametrize("owner_identity", [False, True])
+def test_routine_preserves_typed_price_series(
+    seeded: None, leaf: str, label: str, historical: str, name: str, unit: str, owner_identity: bool,
+) -> None:
+    storage = MemoryStorage()
+    with runtime(OWNER) as conn:
+        repo = DashboardRepository(conn, OWNER, today=lambda: date(2026, 10, 21))
+        for index, kind in enumerate((label, label, label, None, label), start=1):
+            raw = f"Other variant {name}" if index == 5 else name
+            physical: dict[str, Any] = (
+                {"measured_value": "1", "measured_unit": unit} if unit == "kg" else
+                {"quantity": 1, "brand": "Example", "package_value": 650, "package_unit": unit}
+            )
+            source_kind = "user_confirmed" if owner_identity and index <= 2 else "observed_receipt"
+            facts = RoutineReceipt.model_validate({
+                "transaction_date": f"2026-10-{10 + index}", "merchant_name_raw": "Example Market",
+                "total_amount": "4", "currency": "CAD", "items": [{
+                    "raw_name": raw, "normalized_name": name, "product_type": kind,
+                    **physical, "line_total_amount": "4",
+                    "field_provenance": {key: {"source": source_kind} for key in (
+                        "identity", "product_type", "measured_value", "brand", "package_size", "package_count",
+                    ) if kind or key != "product_type"},
+                }],
+            })
+            candidate = facts.draft()
+            if index <= 2:  # Existing typed purchases saved by the detailed client.
+                candidate.items[0].taxonomy_node_key = leaf
+                candidate.items[0].product_type_key = historical
+                if owner_identity:
+                    candidate.items[0].product_identity_key = "confirmed-example"
+            source = receipt(500 + index)
+            request = ReceiptCommitRequest(
+                draft=candidate, client_request_id=f"type-test-{index}", file_sha256=source.sha256,
+            )
+            saga = ReceiptCommitSaga(conn, OWNER, SETTINGS, storage, NoOpUploadRateLimiter())
+            saved = saga.commit(request, source, routine=index > 2)
+            tx_id = saved.expense.transaction.id
+            ReceiptWorkflowRepository(conn, OWNER).record_version(
+                tx_id, UUID(saved.receipt_file_id), kind="original", occurred_at=datetime(2026, 10, 20, tzinfo=UTC),
+            )
+            validation = saga._validation_result(tx_id)
+            confirmed = saga.application.confirm(tx_id, True, validation.reviewed_revision)
+            line = confirmed.items[0]
+            assert line.product_type_key == (historical if index <= 2 else f"taxonomy:{leaf}" if kind else None)
+            assert line.raw_name == raw and line.interpreted_name == kind
+            assert line.product_identity_key == ("confirmed-example" if owner_identity and index <= 2 else None)
+            assert line.field_provenance == facts.items[0].field_provenance
+            if index == 1:
+                continue
+            dashboard = repo.get_dashboard(ExpenseDashboardRequest())
+            basket = repo.get_personal_basket(PersonalBasketRequest(currency="CAD"))
+            assert len(dashboard.price_changes) == basket.product_count == 1
+            if owner_identity:
+                assert dashboard.price_changes[0].identity_key == "product:confirmed-example"
+            expected = min(index, 3)
+            assert dashboard.price_changes[0].sample_size == basket.products[0].purchase_count == expected
+            for key in (dashboard.price_changes[0].identity_key, f"basket:{basket.products[0].identity_key}"):
+                history = repo.get_item_price_history(ItemPriceHistoryRequest(identity_key=key))
+                points = history.series[0].points
+                assert len(points) == expected
+                assert (line.id in {point.transaction_item_id for point in points}) == (index <= 3)
+            reviews = ProductReviewRepository(conn, OWNER)
+            if index == 3:
+                # The same incoming line is resolved in both price histories and Fix Matches.
+                assert reviews.queue() == []
+                conn.execute(
+                    """insert into nutrition_lookups
+                       (owner_user_id, identity_key, product_name, brand, category_slug, status)
+                       values (%s, 'fixture-no-match', %s, %s, %s, 'no_match')""",
+                    (OWNER, name, line.brand, leaf),
+                )
+                reasons = {row["id"]: row["reasons"] for row in reviews.queue()}
+                assert reasons[line.id] == ["nutrition_match_needs_review"]
+            elif index == 4:
+                reasons = {row["id"]: row["reasons"] for row in reviews.queue()}
+                assert "unresolved_identity" in reasons[line.id]

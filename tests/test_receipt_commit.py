@@ -385,7 +385,8 @@ def test_incomplete_receipt_reports_all_lines_before_draft_or_storage(monkeypatc
     item = request.draft.items[0]
     item.brand = None
     item.quantity = None
+    item.package_unit = "bogus"
     request.draft.items.append(item.model_copy(update={"normalized_name": "sourdough"}))
-    with pytest.raises(ValidationReferenceError, match="Line 1.*brand.*Line 2.*number of packages"):
+    with pytest.raises(ValidationReferenceError, match="Line 1.*package unit.*Line 2.*package unit"):
         saga.commit(request, downloaded())
     assert transactions.create_calls == storage.upload_calls == 0

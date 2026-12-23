@@ -10,6 +10,7 @@ from app.measurements import normalize_unit
 from app.normalization import normalize_lookup_text, product_text
 from app.price_watch import TRACKABLE_PREFIXES
 from app.product_evidence import TRUSTED_MEASUREMENTS, ItemEvidence, readiness_reasons
+from app.product_types import supported_spelling, taxonomy_type
 
 
 def _receipt_signature(raw: str, name: str, brand: str, key: str) -> str:
@@ -158,15 +159,51 @@ def match_repeats(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         singles = [indices[0] for indices in purchases.values() if len(indices) == 1]
         if candidate in blocked or len(anchors[candidate]) > 1:
             continue
+        if not singles:
+            continue
+        key = rows[singles[0]]["taxonomy_key"]
+        label = rows[singles[0]].get("taxonomy_name") or key.split(".")[-1].replace("_", " ")
+        derived = taxonomy_type(key)
         if anchors[candidate]:
             identity, kind = next(iter(anchors[candidate]))
             for index in singles:
                 receipt = rows[index]
-                if receipt.get("field_provenance") and receipt.get("product_type_key") in (None, kind):
+                observed = receipt.get("product_type_key")
+                compatible = observed in (None, kind) or (
+                    supported_spelling(key, label, kind) and supported_spelling(key, label, observed)
+                )
+                if receipt.get("field_provenance") and compatible:
                     result[index] = {**receipt, "_repeat_match": True, "product_identity_key": identity,
                                      "product_type_key": kind}
             continue
-        kinds = {rows[i].get("product_type_key") for i in singles}
+        # Resolve only after candidate evidence, owner, alias and decision
+        # checks. Preserve the stored key and use one comparison spelling.
+        asserted = {rows[i]["product_type_key"] for i in singles
+                    if rows[i].get("product_type_key") not in (None, derived)}
+        if asserted and not all(supported_spelling(key, label, kind) for kind in asserted):
+            # A leaf alone cannot establish a narrower historical type.
+            # Keep the existing observations and let genuine conflicts block.
+            singles = [i for i in singles if rows[i].get("product_type_key") != derived]
+        elif asserted:
+            preferred = min(asserted)
+            for i in singles:
+                if rows[i].get("product_type_key"):
+                    result[i] = {**rows[i], "product_type_key": preferred}
+        identity_key = candidate
+        if not asserted and any(rows[i].get("product_type_key") == derived for i in singles):
+            # Preserve existing untyped series and their IDs, including
+            # packaged legacy observations. Never transfer a type to them.
+            untyped = [i for i in singles if not rows[i].get("product_type_key")]
+            if len(untyped) >= 2:
+                for i in untyped:
+                    result[i] = {**rows[i], "_repeat_match": True, "product_identity_key": candidate}
+            singles = [i for i in singles if rows[i].get("product_type_key")]
+            identity_key += "-typed"
+        # Missing type evidence is not a conflicting assertion. Exclude modern
+        # untyped observations from a typed series, retaining true legacy rows.
+        if any(rows[i].get("product_type_key") for i in singles):
+            singles = [i for i in singles if rows[i].get("product_type_key") or not rows[i].get("field_provenance")]
+        kinds = {result[i].get("product_type_key") for i in singles}
         if len(kinds) > 1:
             # Only original untyped produce can form a separate legacy series.
             # Never assign it the newer type or bypass a real type conflict.
@@ -174,8 +211,6 @@ def match_repeats(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     or not rows[singles[0]]["taxonomy_key"].startswith("food_dining.groceries.produce.")):
                 continue
             legacy = [i for i in singles if rows[i].get("product_type_key") is None]
-            if any(rows[i].get("field_provenance") for i in legacy):
-                continue
             if len(legacy) >= 2:
                 for i in legacy:
                     result[i] = {**rows[i], "_repeat_match": True, "product_identity_key": candidate + "-legacy"}
@@ -187,5 +222,5 @@ def match_repeats(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 result[singles[0]] = {**rows[singles[0]], "_awaiting_repeat": True}
             continue
         for index in singles:
-            result[index] = {**rows[index], "_repeat_match": True, "product_identity_key": candidate}
+            result[index] = {**result[index], "_repeat_match": True, "product_identity_key": identity_key}
     return result

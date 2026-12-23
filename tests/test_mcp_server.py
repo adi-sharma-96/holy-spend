@@ -59,7 +59,7 @@ def test_single_resource_and_tool_surface_contract() -> None:
     tools = asyncio.run(server.list_tools())
     names = {tool.name for tool in tools}
 
-    assert len(tools) == 53
+    assert len(tools) == 54
     assert {
         "get_expense_taxonomy",
         "get_taxonomy_manifest",
@@ -96,6 +96,7 @@ def test_single_resource_and_tool_surface_contract() -> None:
         "nutrition_lookup_usda",
         "nutrition_lookup_usda_detail",
         "nutrition_lookup_off",
+        "capture_receipt",
         "create_receipt_draft_from_file",
         "start_receipt_batch",
         "get_receipt_batch",
@@ -283,6 +284,9 @@ def test_open_tracker_defaults_to_overview_and_embeds_dashboard(
     assert result.structuredContent is not None
     assert result.structuredContent["route"] == "/overview"
     assert result.structuredContent["data"]["dashboard"]["display_name"] == "Adi"
+    assert getattr(result.content[0], "text", "") == (
+        "2026-07-01 to 2026-07-27\nNo confirmed spending recorded.\nNeeds review: 0"
+    )
     assert result.meta is not None
     assert result.meta["ui"]["resourceUri"] == WIDGET_URI
 
@@ -375,3 +379,33 @@ def test_widget_fallback_html_is_safe_when_build_artifact_is_absent(
     contents = list(asyncio.run(create_mcp_server(mcp_settings()).read_resource(WIDGET_URI)))
 
     assert "widget is not built" in contents[0].content
+
+
+def test_overview_text_mixed_currencies_and_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mcp_server_module, "user_transaction", lambda _user_id: nullcontext(object()))
+    calls = []
+
+    def fetch(*_args: Any) -> ExpenseDashboard:
+        calls.append(1)
+        if len(calls) > 1:
+            raise ValueError("https://private.example/signed")
+        return ExpenseDashboard.model_validate({
+            **dashboard_fixture().model_dump(), "needs_review_count": 4,
+            "totals": [
+                {"currency": currency, "current_amount": amount, "previous_amount": 0, "delta_amount": amount}
+                for currency, amount in [("CAD", 0), ("USD", 12)]
+            ],
+        })
+
+    monkeypatch.setattr(DashboardRepository, "get_dashboard", fetch)
+    server = create_mcp_server(mcp_settings())
+    for expected in (
+        "2026-07-01 to 2026-07-27\nRecorded confirmed spend: CAD 0.00, USD 12.00\nNeeds review: 4",
+        "Tracker overview unavailable. Please try again.",
+    ):
+        result = asyncio.run(server.call_tool("open_expense_tracker", {}))
+        assert isinstance(result, CallToolResult)
+        assert getattr(result.content[0], "text", "") == expected
+        assert "private.example" not in result.model_dump_json()
+        assert result.meta and result.meta["ui"]["resourceUri"] == WIDGET_URI
+    assert len(calls) == 2

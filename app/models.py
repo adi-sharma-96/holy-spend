@@ -311,16 +311,7 @@ class TransactionItemBase(BaseModel):
     raw_name: str | None = None
     interpreted_name: str | None = None
     normalized_name: str | None = None
-    brand: str | None = Field(
-        default=None,
-        description=(
-            "Manufacturer or store brand distinct from the generic product name "
-            "(e.g. 'Tide', 'Kirkland Signature', 'Great Value'). Dairy, eggs, and other "
-            "non-produce packaged food/drink almost always carry one; ask the user before "
-            "finalizing the draft if it is not legible there. Leave null without asking for "
-            "unbranded commodities such as most fresh produce."
-        ),
-    )
+    brand: str | None = Field(default=None, description="Observed brand if known. Leave unknown brands null.")
     concept_id: UUID | None = None
     variant_id: UUID | None = None
     product_identity_key: str | None = Field(default=None, max_length=200)

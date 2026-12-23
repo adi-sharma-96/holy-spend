@@ -4,6 +4,8 @@ from unittest.mock import patch
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from app.config import Settings
 from app.models import (
     AdjustmentType,
@@ -426,3 +428,57 @@ def _adjustment(
         affects_total=affects_total,
         metadata={},
     )
+
+
+@pytest.mark.parametrize(("values", "conflict"), [
+    (dict(measured_value="2", measured_unit="kg", unit_price_amount="8",
+          unit_price_basis_value="1", unit_price_basis_unit="kg"), True),
+    (dict(measured_value="1250", measured_unit="g", unit_price_amount="8",
+          unit_price_basis_value="1", unit_price_basis_unit="kg"), False),
+    (dict(quantity="2", unit="kg", unit_price_amount="8"), True),
+    (dict(quantity="2", unit_price_amount="8", unit_price_basis_value="1", unit_price_basis_unit="ea"), True),
+    (dict(quantity="2", package_value="500", package_unit="g", unit_price_amount="5"), False),
+    (dict(quantity="2", package_value="500", package_unit="g", unit_price_amount="10"), True),
+    (dict(quantity="2", package_value="500", package_unit="mL", unit_price_amount="1",
+          unit_price_basis_value="100", unit_price_basis_unit="mL"), False),
+    (dict(quantity="2", package_value="500", package_unit="g", unit_price_amount="10",
+          unit_price_basis_value="1", unit_price_basis_unit="kg"), False),
+    (dict(quantity="2", package_value="500", package_unit="g", unit_price_amount="10",
+          unit_price_basis_value="1", unit_price_basis_unit="L"), True),
+    (dict(quantity="2", package_value="500", package_unit="g", measured_value="2",
+          measured_unit="kg", unit_price_amount="5"), True),
+    (dict(quantity="2", package_value="500", package_unit="g", measured_value="1",
+          measured_unit="L", unit_price_amount="5"), True),
+    (dict(measured_value="3", measured_unit="each", quantity="2", unit="each",
+          package_value="500", package_unit="g", unit_price_amount="5",
+          unit_price_basis_value="1", unit_price_basis_unit="each"), True),
+    (dict(measured_value="2", measured_unit="L", package_value="500", package_unit="g",
+          unit_price_amount="5", unit_price_basis_value="1", unit_price_basis_unit="L"), True),
+    (dict(measured_value="2", measured_unit="each", quantity="2", unit="each",
+          package_value="500", package_unit="g", unit_price_amount="5",
+          unit_price_basis_value="1", unit_price_basis_unit="each"), False),
+    (dict(measured_value="2", measured_unit="L", package_value="500", package_unit="ml",
+          unit_price_amount="5", unit_price_basis_value="1", unit_price_basis_unit="L"), False),
+    (dict(measured_value="12", measured_unit="each", quantity="2", unit="each",
+          package_value="6", package_unit="each", unit_price_amount="5"), False),
+    (dict(measured_value="1.25", measured_unit="kg", quantity="3", unit="each",
+          unit_price_amount="8", unit_price_basis_value="1", unit_price_basis_unit="kg"), False),
+    (dict(package_value="500", package_unit="g", unit_price_amount="5",
+          unit_price_basis_value="1", unit_price_basis_unit="kg"), True),
+    (dict(quantity="3", unit="each", unit_price_amount="3.333"), False),
+    (dict(quantity="2", unit="each", unit_price_amount="6",
+          line_discount_amount="2", line_subtotal_amount="12"), False),
+    (dict(quantity="2", unit="each", unit_price_amount="4.5",
+          line_tax_amount="1", line_subtotal_amount="9"), False),
+    (dict(quantity="2", unit="each", unit_price_amount="5",
+          line_tax_amount="1", line_subtotal_amount="9"), False),
+])
+def test_receipt_line_arithmetic(values: dict[str, str], conflict: bool) -> None:
+    tx = transaction("10")
+    tx.source_type = SourceType.RECEIPT
+    tx.items = [TransactionItem.model_validate({
+        **tx.items[0].model_dump(), "quantity": None, "item_role": "purchase", **values,
+    })]
+    _, issues = ReconciliationService(Settings()).validate(tx)
+    assert any(candidate.code == "line_price_conflict" for candidate in issues) == conflict
+    assert tx.adjustments == []

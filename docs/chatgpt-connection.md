@@ -107,7 +107,7 @@ Run this against a non-production instance only.
 3. Build the widget and open the widget resource URI it serves.
 4. Connect through the tunnel, register/refresh the ChatGPT plugin.
 5. Add and save a manual expense draft.
-6. Attach a receipt and confirm `create_receipt_draft_from_file` runs
+6. Attach a single original purchase and confirm `capture_receipt` runs
    exactly once without rendering UI, and the file descriptor only
    requires `download_url` and `file_id`.
 7. Confirm extraction only populates values actually visible on the

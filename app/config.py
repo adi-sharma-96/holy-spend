@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     # calendar day, not the server container's (default UTC) system clock.
     local_timezone: str = "America/New_York"
     auth_mode: Literal["pat", "single_user"] = "single_user"
+    routine_receipt_auto_confirm_owner: UUID | None = None
     owner_user_id: UUID | None = None
     hosted_tracker_origin: HttpUrl | None = None
     hosted_tracker_read_database_url: SecretStr | None = None

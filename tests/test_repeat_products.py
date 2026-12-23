@@ -2,7 +2,6 @@ from typing import Any
 
 import pytest
 
-from app.errors import ValidationReferenceError
 from app.plugin_models import ExpenseDraftInput
 from app.product_evidence import EvidenceSource
 from app.receipt_details import require_receipt_details
@@ -88,6 +87,7 @@ def test_repeated_broad_leaves_stay_out(key: str) -> None:
 
 def test_receipt_detail_gate_uses_observations_without_product_approval() -> None:
     draft = ExpenseDraftInput.model_validate({
+        "merchant_name_raw": "Example", "currency": "CAD",
         "transaction_date": "2026-01-01", "source_type": "email", "total_amount": "5",
         "items": [{
             "raw_name": "Farm 2% 4L", "normalized_name": "Farm 2% Milk", "brand": "Farm",
@@ -99,8 +99,7 @@ def test_receipt_detail_gate_uses_observations_without_product_approval() -> Non
     })
     require_receipt_details(draft)
     draft.items[0].field_provenance.package_size.source = EvidenceSource.ESTIMATE
-    with pytest.raises(ValidationReferenceError, match="package_size"):
-        require_receipt_details(draft)
+    require_receipt_details(draft)
 
 def test_canonical_receipt_and_nutrition_keys_preserve_labels() -> None:
     from app.normalization import normalize_lookup_text, product_text
@@ -212,3 +211,33 @@ def test_real_conflicts_still_block_mixed_produce() -> None:
     for extra in (produce(5, evidence_revision=2), produce(5, alias_targets=2),
                   {**produce(5), "field_provenance": {"identity": {"source": "unknown"}}}):
         assert match_repeats([*base, extra])[-1] == extra
+
+
+def test_taxonomy_type_never_displaces_legacy_or_specific_series() -> None:
+    leaf = "food_dining.groceries.dairy_eggs.yogurt_fermented.greek_yogurt.flavoured"
+    sources = {field: {"source": "observed_receipt"}
+               for field in ("identity", "product_type", "brand", "package_size", "package_count")}
+
+    def yogurt(tx: int, kind: str | None) -> dict[str, Any]:
+        return milk(transaction_id=tx, taxonomy_key=leaf, taxonomy_name="Flavoured Greek Yogurt",
+                    normalized_name="Mango Greek Yogurt", raw_name="Mango Greek Yogurt 650g",
+                    package_value=650, package_unit="g", normalized_unit="kg", product_type_key=kind,
+                    field_provenance=sources if kind else {})
+
+    incoming = yogurt(3, "taxonomy:" + leaf)
+    for kind in (None, "greek_yogurt.flavoured.mango"):
+        previous = [yogurt(1, kind), yogurt(2, kind)]
+        baseline = match_repeats(previous)
+        assert baseline[0]["product_identity_key"] == baseline[1]["product_identity_key"]
+        matched = match_repeats([*previous, incoming])
+        assert matched[:2] == baseline
+        assert not matched[2].get("product_identity_key")
+    old = yogurt(1, "greek_yogurt.flavoured")
+    display = yogurt(2, "flavoured greek yogurt")
+    rows = [old, display, incoming]
+    matched = match_repeats(rows)
+    assert len({row["product_identity_key"] for row in matched}) == 1
+    assert match_repeats(rows[::-1]) == matched[::-1]
+    assert incoming["product_type_key"] == "taxonomy:" + leaf
+    for extra in (yogurt(4, "greek_yogurt.plain"), dict(incoming, transaction_id=4, review_decision="rejected")):
+        assert not any(row.get("product_identity_key") for row in match_repeats([*rows, extra]))

@@ -29,6 +29,8 @@ def _google_id_token(audience: str) -> str:
 # (this gateway's own PAT, which the trusted-network upstream never needs).
 _EXCLUDED_REQUEST_HEADERS = frozenset(
     {
+        "x-spend-owner",
+        "x-spend-scopes",
         "host",
         "authorization",
         "content-length",
@@ -95,6 +97,11 @@ def build_gateway_router(
             (key, value) for key, value in request.headers.items() if key.lower() not in _EXCLUDED_REQUEST_HEADERS
             and not (hosted_owner_id is not None and key.lower() == "cookie")
         ]
+        # The private single-owner server trusts only this authenticated hop.
+        forwarded_headers.extend([
+            ("x-spend-owner", str(_user.user_id)),
+            ("x-spend-scopes", " ".join(_user.scopes)),
+        ])
         if use_google_id_token:
             forwarded_headers.append(("authorization", f"Bearer {_google_id_token(upstream_url)}"))
         body = request.stream() if request.method in ("POST", "PUT", "PATCH") else None

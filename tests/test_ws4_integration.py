@@ -5,6 +5,7 @@ import html
 import json
 import logging
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -12,6 +13,7 @@ import threading
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -29,6 +31,7 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
+from test_receipt_workflows_integration import MemoryStorage, receipt
 
 import app.db as db
 import app.hosted_tracker as hosted
@@ -39,6 +42,7 @@ from app.dashboard import DashboardRepository
 from app.errors import ConflictError
 from app.models import TransactionItemUpdate
 from app.nutrition_repository import NutritionRepository
+from app.object_storage import NoOpUploadRateLimiter
 from app.plugin_models import (
     CoverageInput,
     ExpenseDashboardRequest,
@@ -47,6 +51,7 @@ from app.plugin_models import (
     ProteinLabel,
     SpendingReviewInput,
 )
+from app.receipt_downloads import RemoteReceiptDownloader
 from app.repositories import TransactionRepository
 from app.security import generate_pat, hash_pat
 from app.spending import SpendingRepository
@@ -112,7 +117,7 @@ def ledger(monkeypatch: pytest.MonkeyPatch) -> Iterator[Ledger]:
         ordinary = transaction(admin, owner, TODAY, 6)
         apple = item(admin, owner, ordinary, 6)
         other_transaction = transaction(admin, other, TODAY, 9999, merchant="Separate owner")
-    with ConnectionPool(conninfo=RUNTIME_URL, kwargs={"row_factory": dict_row}, min_size=1) as pool:
+    with ConnectionPool(conninfo=RUNTIME_URL, kwargs={"row_factory": dict_row}, min_size=1, max_size=6) as pool:
         monkeypatch.setattr(db, "get_pool", lambda: pool)
         monkeypatch.setattr(hosted, "local_today", lambda _settings: TODAY)
         monkeypatch.setattr(mcp, "local_today", lambda _settings: TODAY)
@@ -463,18 +468,19 @@ async def call_mcp(origin: str, pat: str, name: str, arguments: dict[str, Any]) 
     return result
 
 
-def test_real_https_mcp_browser_embedded_and_logout(
-    ledger: Ledger, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
-) -> None:
-    assert ADMIN_URL and hosted.WIDGET_BUILD.exists(), "Build the widget before the hosted browser test"
-    browser_api = pytest.importorskip("playwright.sync_api")
-    caplog.set_level(logging.INFO, logger="uvicorn.access")
+@contextmanager
+def authenticated_mcp(
+    ledger: Ledger, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, auto: bool = False,
+) -> Iterator[tuple[str, str, Settings]]:
+    assert ADMIN_URL
     servers = []
     try:
         with listener() as upstream, listener() as web:
             origin = f"https://127.0.0.1:{web.getsockname()[1]}"
             upstream_url = f"http://127.0.0.1:{upstream.getsockname()[1]}/mcp"
             private = settings_for(ledger, origin, mcp_enabled=True, mcp_allowed_hosts="127.0.0.1:*")
+            if auto:
+                private.routine_receipt_auto_confirm_owner = ledger.owner
             monkeypatch.setattr(main, "get_settings", lambda: private)
             servers.append(start_server(main.create_app(), upstream))
             gateway = settings_for(
@@ -495,80 +501,256 @@ def test_real_https_mcp_browser_embedded_and_logout(
             with httpx.Client(verify=False) as client:
                 assert client.post(f"{origin}/mcp").status_code == 401
                 assert client.post(f"{origin}/mcp", headers={"Authorization": f"Bearer {other_pat}"}).status_code == 403
-            dashboard = asyncio.run(call_mcp(origin, pat, "get_expense_dashboard", {}))
-            assert dashboard.structuredContent["totals"][0]["delta_percent"] is None
-            assert "coverage_unknown" in dashboard.structuredContent["totals"][0]["comparison"]["reasons"]
-            nutrition = asyncio.run(call_mcp(origin, pat, "get_nutrition_summary", {"request": {"currency": "CAD"}}))
-            assert nutrition.structuredContent["protein_cost"]["groups"][0]["cost_per_100g"] == "6.00"
-            widget = asyncio.run(call_mcp(origin, pat, "open_expense_tracker", {}))
-            assert widget.structuredContent["route"] == "/overview"
-            assert widget.meta["ui"]["resourceUri"] == mcp.WIDGET_URI
-            launch = asyncio.run(call_mcp(origin, pat, "open_hosted_tracker", {"explicit_approval": True}))
-            url = launch.content[0].text.split("(", 1)[1].split(")", 1)[0]
-            token = url.split("#", 1)[1]
-
-            with browser_api.sync_playwright() as playwright:
-                browser = playwright.chromium.launch(channel=os.getenv("TEST_TRACKER_BROWSER_CHANNEL") or None)
-                context = browser.new_context(ignore_https_errors=True, viewport={"width": 1280, "height": 800})
-                page = context.new_page()
-                requests: list[str] = []
-                page.on("request", lambda request: requests.append(request.url))
-                page.goto(url)
-                page.get_by_role("heading", name="Open your tracker").wait_for()
-                assert page.url == f"{origin}/tracker"
-                assert context.cookies() == []
-                assert not any("/session/exchange" in request for request in requests)
-
-                page.get_by_role("button", name="Open tracker", exact=True).click()
-                page.get_by_role("tab", name="Overview").wait_for()
-                assert page.get_by_text("Tracking coverage is incomplete or undeclared.", exact=False).count() > 0
-                page.get_by_role("button", name="Included transactions").click()
-                page.get_by_text("Recurrence unknown", exact=False).wait_for()
-                page.get_by_role("button", name="Close", exact=True).click()
-                page.get_by_role("tab", name="Activity", exact=False).click()
-                page.get_by_text("Synthetic market", exact=True).wait_for()
-                assert page.get_by_role("button", name="Add", exact=True).count() == 0
-                page.get_by_text("Synthetic market", exact=True).click()
-                page.get_by_label("Transaction details", exact=True).wait_for()
-                assert page.get_by_role("button", name="More actions").count() == 0
-                page.get_by_role("button", name="Close transaction details").click()
-
-                page.set_viewport_size({"width": 375, "height": 812})
-                page.get_by_role("tab", name="Nutrition", exact=False).click()
-                # The browser can format Canadian dollars as CA$ or $.
-                protein = page.locator("p.data-footnote").filter(has_text="Protein ·")
-                protein.filter(has_text="$6.00 per 100 g").wait_for()
-                assert page.get_by_text("Purchase evidence and exclusions").count() == 0
-                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-                assert page.evaluate("document.cookie") == ""
-                assert page.evaluate("localStorage.length + sessionStorage.length") == 0
-                assert not any(token in request for request in requests)
-                invalid_url = f"{origin}/tracker?unexpected={token}"
-                assert context.request.get(invalid_url).status == 400
-                assert "/tracker/session/exchange" in caplog.text
-                assert token not in caplog.text
-
-                page.get_by_role("button", name="Sign out").click()
-                page.get_by_role("heading", name="Signed out").wait_for()
-                assert context.cookies() == []
-                assert context.request.get(f"{origin}/tracker/read/dashboard").status == 401
-                page.goto(url)
-                page.get_by_role("button", name="Open tracker", exact=True).click()
-                page.get_by_role("heading", name="Open a fresh tracker link").wait_for()
-                assert page.url == f"{origin}/tracker"
-
-                frame_page = context.new_page()
-                bootstrap = json.dumps({"displayMode": "inline", "toolOutput": widget.structuredContent})
-                srcdoc = hosted.WIDGET_BUILD.read_text(encoding="utf-8").replace(
-                    "</head>", f"<script>window.openai={bootstrap};</script></head>", 1,
-                )
-                frame_page.set_content(f'<iframe title="Embedded tracker" srcdoc="{html.escape(srcdoc)}"></iframe>')
-                embedded = frame_page.frame_locator("iframe")
-                embedded.get_by_role("heading", name="Good to see you, there.").wait_for()
-                embedded.get_by_role("button", name="Add expense").wait_for()
-                embedded.get_by_text("Tracking coverage is incomplete or undeclared.", exact=False).wait_for()
-                browser.close()
+            yield origin, pat, private
     finally:
         for server, thread in reversed(servers):
             server.should_exit = True
             thread.join(timeout=10)
+
+
+def test_real_https_mcp_browser_embedded_and_logout(
+    ledger: Ledger, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    assert ADMIN_URL and hosted.WIDGET_BUILD.exists(), "Build the widget before the hosted browser test"
+    browser_api = pytest.importorskip("playwright.sync_api")
+    caplog.set_level(logging.INFO, logger="uvicorn.access")
+    with authenticated_mcp(ledger, tmp_path, monkeypatch) as (origin, pat, private):
+        dashboard = asyncio.run(call_mcp(origin, pat, "get_expense_dashboard", {}))
+        assert dashboard.structuredContent["totals"][0]["delta_percent"] is None
+        assert "coverage_unknown" in dashboard.structuredContent["totals"][0]["comparison"]["reasons"]
+        nutrition = asyncio.run(call_mcp(origin, pat, "get_nutrition_summary", {"request": {"currency": "CAD"}}))
+        assert nutrition.structuredContent["protein_cost"]["groups"][0]["cost_per_100g"] == "6.00"
+        widget = asyncio.run(call_mcp(origin, pat, "open_expense_tracker", {}))
+        assert widget.structuredContent["route"] == "/overview"
+        assert widget.meta["ui"]["resourceUri"] == mcp.WIDGET_URI
+        launch = asyncio.run(call_mcp(origin, pat, "open_hosted_tracker", {"explicit_approval": True}))
+        url = launch.content[0].text.split("(", 1)[1].split(")", 1)[0]
+        token = url.split("#", 1)[1]
+
+        with browser_api.sync_playwright() as playwright:
+            browser = playwright.chromium.launch(channel=os.getenv("TEST_TRACKER_BROWSER_CHANNEL") or None)
+            context = browser.new_context(ignore_https_errors=True, viewport={"width": 1280, "height": 800})
+            page = context.new_page()
+            requests: list[str] = []
+            page.on("request", lambda request: requests.append(request.url))
+            page.goto(url)
+            page.get_by_role("heading", name="Open your tracker").wait_for()
+            assert page.url == f"{origin}/tracker"
+            assert context.cookies() == []
+            assert not any("/session/exchange" in request for request in requests)
+
+            page.get_by_role("button", name="Open tracker", exact=True).click()
+            page.get_by_role("tab", name="Overview").wait_for()
+            assert page.get_by_text("Tracking coverage is incomplete or undeclared.", exact=False).count() > 0
+            page.get_by_role("button", name="Included transactions").click()
+            page.get_by_text("Recurrence unknown", exact=False).wait_for()
+            page.get_by_role("button", name="Close", exact=True).click()
+            page.get_by_role("tab", name="Activity", exact=False).click()
+            page.get_by_text("Synthetic market", exact=True).wait_for()
+            assert page.get_by_role("button", name="Add", exact=True).count() == 0
+            page.get_by_text("Synthetic market", exact=True).click()
+            page.get_by_label("Transaction details", exact=True).wait_for()
+            assert page.get_by_role("button", name="More actions").count() == 0
+            page.get_by_role("button", name="Close transaction details").click()
+
+            page.set_viewport_size({"width": 375, "height": 812})
+            page.get_by_role("tab", name="Nutrition", exact=False).click()
+            # The browser can format Canadian dollars as CA$ or $.
+            protein = page.locator("p.data-footnote").filter(has_text="Protein ·")
+            protein.filter(has_text="$6.00 per 100 g").wait_for()
+            assert page.get_by_text("Purchase evidence and exclusions").count() == 0
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            assert page.evaluate("document.cookie") == ""
+            assert page.evaluate("localStorage.length + sessionStorage.length") == 0
+            assert not any(token in request for request in requests)
+            invalid_url = f"{origin}/tracker?unexpected={token}"
+            assert context.request.get(invalid_url).status == 400
+            assert "/tracker/session/exchange" in caplog.text
+            assert token not in caplog.text
+
+            page.get_by_role("button", name="Sign out").click()
+            page.get_by_role("heading", name="Signed out").wait_for()
+            assert context.cookies() == []
+            assert context.request.get(f"{origin}/tracker/read/dashboard").status == 401
+            page.goto(url)
+            page.get_by_role("button", name="Open tracker", exact=True).click()
+            page.get_by_role("heading", name="Open a fresh tracker link").wait_for()
+            assert page.url == f"{origin}/tracker"
+
+            frame_page = context.new_page()
+            bootstrap = json.dumps({"displayMode": "inline", "toolOutput": widget.structuredContent})
+            srcdoc = hosted.WIDGET_BUILD.read_text(encoding="utf-8").replace(
+                "</head>", f"<script>window.openai={bootstrap};</script></head>", 1,
+            )
+            frame_page.set_content(f'<iframe title="Embedded tracker" srcdoc="{html.escape(srcdoc)}"></iframe>')
+            embedded = frame_page.frame_locator("iframe")
+            embedded.get_by_role("heading", name="Good to see you, there.").wait_for()
+            embedded.get_by_role("button", name="Add expense").wait_for()
+            embedded.get_by_text("Tracking coverage is incomplete or undeclared.", exact=False).wait_for()
+            browser.close()
+
+
+@pytest.mark.parametrize("auto", [False, True])
+def test_routine_capture(
+    ledger: Ledger, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, auto: bool,
+) -> None:
+    storage = MemoryStorage()
+    monkeypatch.setattr(mcp, "get_object_storage", lambda: storage)
+    monkeypatch.setattr(mcp, "get_upload_rate_limiter", NoOpUploadRateLimiter)
+    monkeypatch.setattr(RemoteReceiptDownloader, "download", lambda self, file: receipt(int(file.file_id)))
+
+    async def exercise(origin: str, pat: str, private: Settings) -> None:
+        async with (
+            httpx.AsyncClient(verify=False, timeout=45, headers={"Authorization": f"Bearer {pat}"}) as client,
+            streamable_http_client(f"{origin}/mcp?profile=chat", http_client=client) as (read, write, _),
+            ClientSession(read, write) as session,
+        ):
+            await session.initialize()
+            tools = (await session.list_tools()).tools
+            widget = Path(__file__).resolve().parents[1] / "widget" / "src"
+            callers = {
+                name for path in widget.rglob("*.ts*") if ".test." not in path.name
+                for name in re.findall(r"""\bcallTool\(\s*["'](\w+)["']""", path.read_text(encoding="utf-8"))
+            }
+            assert callers and callers <= {t.name for t in tools
+                                           if "app" in (t.meta or {}).get("ui", {}).get("visibility", ["app"])}
+            visible = {t.name for t in tools if (t.meta or {}).get("openai/visibility") != "private"}
+            assert visible == mcp.COMMON
+            async with (
+                streamable_http_client(f"{origin}/mcp?profile=text", http_client=client) as (tr, tw, _),
+                ClientSession(tr, tw) as text_session,
+            ):
+                await text_session.initialize()
+                assert {t.name for t in (await text_session.list_tools()).tools} == visible
+                assert not (await text_session.call_tool("open_expense_tracker", arguments={})).isError
+            args: dict[str, Any] = {
+                "file": {"file_id": "1", "download_url": "https://example.test"},
+                "receipt": {
+                    "merchant_name_raw": "Example Market", "transaction_date": "2026-07-01", "currency": "CAD",
+                    "items": [{"raw_name": "Synthetic packet", "product_type": "Apples", "line_total_amount": "10"}],
+                    "subtotal_amount": "10", "total_amount": "10",
+                },
+            }
+            async def capture() -> dict[str, Any]:
+                result = await session.call_tool("capture_receipt", arguments=args)
+                assert not result.isError and result.structuredContent
+                return result.structuredContent
+
+            assert ADMIN_URL
+            def pending_count() -> int:
+                with db.user_transaction(ledger.owner) as conn:
+                    return int(conn.execute(
+                        "select count(*) as n from nutrition_lookups where identity_key='stale-fixture'"
+                    ).fetchone()["n"])
+
+            with db.user_transaction(ledger.owner) as conn:
+                conn.execute(
+                    """insert into nutrition_lookups (owner_user_id, identity_key, product_name, category_slug)
+                       values (%s, 'stale-fixture', 'Removed fixture', %s)""", (ledger.owner, LEAF),
+                )
+            restricted = generate_pat()
+            with psycopg.connect(ADMIN_URL) as admin:
+                admin.execute(
+                    "insert into personal_access_tokens (user_id, token_hash, name, scopes) values (%s,%s,%s,%s)",
+                    (ledger.owner, hash_pat(restricted, private), "read only", ["transactions:read", "analytics:read"]),
+                )
+            async with (
+                httpx.AsyncClient(verify=False, timeout=45, headers={
+                    "Authorization": f"Bearer {restricted}", "x-spend-scopes": "*",
+                }) as limited,
+                streamable_http_client(f"{origin}/mcp?profile=full", http_client=limited) as (r, w, _),
+                ClientSession(r, w) as reader,
+            ):
+                await reader.initialize()
+                inventory = (await reader.list_tools()).tools
+                assert "retry_receipt_cleanup" in {t.name for t in inventory}
+                for tool in inventory:
+                    assert tool.annotations
+                    assert ("transactions:write" in mcp.tool_scopes(tool.name)) == (not tool.annotations.readOnlyHint)
+                assert not (await reader.call_tool("list_expenses", arguments={})).isError
+                assert (await reader.call_tool("get_nutrition_queue", arguments={})).isError
+                assert (await reader.call_tool("open_hosted_tracker", arguments={"explicit_approval": True})).isError
+                assert (await reader.call_tool("capture_receipt", arguments=args)).isError
+                assert not storage.objects
+            assert pending_count() == 1
+            assert not (await session.call_tool("get_nutrition_queue", arguments={})).isError
+            assert pending_count() == 0
+            first = await capture()
+            tx = first["expense"]["transaction"]
+            assert tx["status"] == ("confirmed" if auto else "draft")
+            assert tx["items"][0]["taxonomy_node_key"] == LEAF
+            if auto:
+                assert tx["items"][0]["classification_review_status"] == "suggested"
+            else:
+                confirm = {"transaction_id": tx["id"], "explicit_approval": True,
+                           "expected_revision": first["validation"]["reviewed_revision"]}
+                assert not (await session.call_tool("confirm_expense", arguments=confirm)).isError
+            replay = await capture()
+            assert replay["idempotent_replay"] and replay["expense"]["transaction"]["id"] == tx["id"]
+            assert replay["expense"]["transaction"]["status"] == "confirmed" and storage.uploads == 1
+            if auto:
+                args["file"]["file_id"] = "3"
+                args["receipt"]["transaction_date"] = "1988-01-01"
+                warning = await capture()
+                assert warning["expense"]["transaction"]["status"] == "draft"
+                assert warning["validation"]["warning_digest"]
+                approval = {"transaction_id": warning["expense"]["transaction"]["id"], "explicit_approval": True,
+                            "expected_revision": warning["validation"]["reviewed_revision"]}
+                assert (await session.call_tool("confirm_expense", arguments=approval)).isError
+                args["receipt"]["transaction_date"] = "2026-07-01"
+            args["file"]["file_id"] = "2"
+            assert (await session.call_tool("capture_receipt", arguments=args)).isError
+            args["receipt"]["merchant_name_raw"] = "Different store"
+            args["receipt"]["items"][0].pop("product_type")
+            args["receipt"]["items"][0]["raw_name"] = "Unknown line"
+            private.routine_receipt_auto_confirm_owner = None if auto else ledger.other
+            args["receipt"]["auto_confirm"] = True
+            assert (await session.call_tool("capture_receipt", arguments=args)).isError
+            del args["receipt"]["auto_confirm"]
+            held = await capture()
+            assert held["expense"]["transaction"]["status"] == "draft"
+            assert held["expense"]["transaction"]["items"][0]["taxonomy_node_key"] == "unclassified.needs_review"
+            private.routine_receipt_auto_confirm_owner = ledger.owner
+            assert (await capture())["expense"]["transaction"]["status"] == "draft"
+            args["file"]["file_id"] = "4"
+            args["receipt"]["merchant_name_raw"] = "Unknown store"
+            args["receipt"]["items"][0]["raw_name"] = "MISC 42"
+            del args["receipt"]["subtotal_amount"]
+            args["receipt"]["items"][0]["line_subtotal_amount"] = "10"
+            args["receipt"]["items"][0]["line_total_amount"] = "13"
+            conflicting = await capture()
+            assert conflicting["expense"]["transaction"]["status"] == "draft"
+            assert not conflicting["validation"]["confirmation_eligible"]
+            if auto:
+                args["file"]["file_id"] = "5"
+                args["receipt"]["merchant_name_raw"] = "Scale Market"
+                args["receipt"]["items"] = [{
+                    "raw_name": "Pears", "measured_value": "2", "measured_unit": "kg",
+                    "unit_price_amount": "8", "unit_price_basis_value": "1", "unit_price_basis_unit": "kg",
+                    "line_total_amount": "10",
+                }]
+                weighted = await capture()
+                assert weighted["expense"]["transaction"]["status"] == "draft"
+                assert weighted["validation"]["warning_digest"]
+                assert "line_price_conflict" in {i["code"] for i in weighted["validation"]["issues"]}
+                for file_id, measurement in (
+                    ("6", {"measured_value": "3", "measured_unit": "each", "quantity": "2", "unit": "each"}),
+                    ("7", {"measured_value": "2", "measured_unit": "L"}),
+                ):
+                    args["file"]["file_id"] = file_id
+                    args["receipt"]["merchant_name_raw"] = f"Package Market {file_id}"
+                    args["receipt"]["items"] = [{
+                        **measurement, "raw_name": "Package", "package_value": "500", "package_unit": "g",
+                        "unit_price_amount": "5", "unit_price_basis_value": "1",
+                        "unit_price_basis_unit": measurement["measured_unit"], "line_total_amount": "10",
+                    }]
+                    held = await capture()
+                    assert held["expense"]["transaction"]["status"] == "draft"
+                    assert held["validation"]["warning_digest"]
+                    assert "line_price_conflict" in {i["code"] for i in held["validation"]["issues"]}
+            # Direct legacy calls still work outside compact discovery.
+            assert not (await session.call_tool("get_receipt_document_timeline",
+                                                arguments={"transaction_id": tx["id"]})).isError
+
+    with authenticated_mcp(ledger, tmp_path, monkeypatch, auto=auto) as connection:
+        asyncio.run(exercise(*connection))

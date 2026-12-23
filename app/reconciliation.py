@@ -1,14 +1,16 @@
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from app.clock import local_today
 from app.config import Settings
+from app.measurements import normalize_unit
 from app.models import (
     AdjustmentType,
     TaxonomyReviewStatus,
     TransactionClassificationMode,
     TransactionDetail,
+    TransactionItem,
     TransactionType,
     ValidationIssue,
     ValidationSeverity,
@@ -72,6 +74,81 @@ def item_gross_total(transaction: TransactionDetail) -> Decimal:
             - money(item.line_fee_amount)
         )
     return total
+
+
+def line_price_issue(item: TransactionItem) -> ValidationIssue | None:
+    """Compare independent receipt facts without changing the amount paid."""
+    measured = normalize_unit(item.measured_unit)
+    package = normalize_unit(item.package_unit)
+    unit = normalize_unit(item.unit)
+    basis = normalize_unit(item.unit_price_basis_unit)
+    count = item.quantity
+    meta = {"item_id": str(item.id)}
+
+    def hold(message: str) -> ValidationIssue:
+        return issue(ValidationSeverity.WARNING, "line_price_conflict", message, meta)
+
+    # Count may accompany a physical amount (catch weight), but no
+    # conversion between mass and volume is supported, even without count.
+    dimensions = {u.normalized_unit for u in (measured, package, unit) if u} - {"each"}
+    if len(dimensions) > 1:
+        return hold("Measured amount and purchased units use different dimensions.")
+
+    # Keep every independent observation until agreement has been checked.
+    # With count-based multipacks, quantity counts packs and measured each
+    # counts the contents, so compare it to pack size times pack count.
+    amounts: dict[str, set[Decimal]] = {}
+    if measured and item.measured_value is not None:
+        amounts.setdefault(measured.normalized_unit, set()).add(item.measured_value * measured.factor)
+    if count is not None:
+        if package and item.package_value is not None:
+            amounts.setdefault(package.normalized_unit, set()).add(count * item.package_value * package.factor)
+            if package.normalized_unit != "each":
+                amounts.setdefault("each", set()).add(count)
+        elif unit:
+            amounts.setdefault(unit.normalized_unit, set()).add(count * unit.factor)
+        else:
+            amounts.setdefault("each", set()).add(count)
+    if any(len(values) > 1 for values in amounts.values()):
+        return hold("Measured amount disagrees with quantity or package size.")
+
+    price = item.unit_price_amount
+    if basis and item.unit_price_basis_value is not None:
+        supported_amounts = amounts.get(basis.normalized_unit)
+        if not supported_amounts:
+            return hold("Printed price basis lacks a compatible purchased amount.")
+        amount = next(iter(supported_amounts))
+        divisor = item.unit_price_basis_value * basis.factor
+        if divisor <= 0:
+            return hold("Printed price basis must be positive.")
+        multiplier = amount / divisor
+    elif count is not None:
+        # No explicit physical basis means a price per stated unit or pack.
+        multiplier = count
+    elif item.measured_value is not None:
+        multiplier = item.measured_value
+    elif price is not None:
+        return hold("Printed unit price lacks a purchased quantity or measured amount.")
+    else:
+        return None
+    if price is None:
+        return None
+
+    expected = (price * multiplier).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    # Shelf prices can be tax-inclusive or exclusive. Discounts may
+    # already be reflected in the printed rate. Fees are separate.
+    net = item.line_total_amount - money(item.line_fee_amount)
+    discount = money(item.line_discount_amount)
+    tax = money(item.line_tax_amount)
+    supported = {net, net - tax, net + discount, net + discount - tax}
+    if item.line_subtotal_amount is not None:
+        gross = item.line_subtotal_amount
+        if abs(gross - discount + tax - net) > Decimal("0.01"):
+            return hold("Line subtotal, discount, tax and fees disagree with the charged line.")
+    if all(abs(expected - value) > Decimal("0.01") for value in supported):
+        meta["computed_line_amount"] = str(expected)
+        return hold("Printed unit price times the purchased amount disagrees with the charged line.")
+    return None
 
 
 class ReconciliationService:
@@ -149,27 +226,31 @@ class ReconciliationService:
                     )
 
         for item in transaction.items:
-            if item.taxonomy_node_key == "unclassified.needs_review":
-                issues.append(
-                    issue(
-                        ValidationSeverity.BLOCKING,
-                        "taxonomy_needs_review",
-                        "Choose a specific taxonomy leaf before confirmation.",
-                        {"item_id": str(item.id)},
+            # Receipt product review is independent of financial confirmation.
+            if transaction.source_type not in ("receipt", "email") and transaction.ingestion_method not in (
+                "receipt", "email",
+            ):
+                if item.taxonomy_node_key == "unclassified.needs_review":
+                    issues.append(
+                        issue(
+                            ValidationSeverity.BLOCKING,
+                            "taxonomy_needs_review",
+                            "Choose a specific taxonomy leaf before confirmation.",
+                            {"item_id": str(item.id)},
+                        )
                     )
-                )
-            elif item.classification_review_status == TaxonomyReviewStatus.NEEDS_REVIEW:
-                issues.append(
-                    issue(
-                        ValidationSeverity.BLOCKING,
-                        "taxonomy_review_required",
-                        "Review this item's taxonomy classification before confirmation.",
-                        {
-                            "item_id": str(item.id),
-                            "taxonomy_node_key": item.taxonomy_node_key,
-                        },
+                elif item.classification_review_status == TaxonomyReviewStatus.NEEDS_REVIEW:
+                    issues.append(
+                        issue(
+                            ValidationSeverity.BLOCKING,
+                            "taxonomy_review_required",
+                            "Review this item's taxonomy classification before confirmation.",
+                            {
+                                "item_id": str(item.id),
+                                "taxonomy_node_key": item.taxonomy_node_key,
+                            },
+                        )
                     )
-                )
             if item.quantity is not None and item.quantity <= 0:
                 issues.append(
                     issue(
@@ -179,6 +260,9 @@ class ReconciliationService:
                         {"item_id": str(item.id)},
                     )
                 )
+
+            if transaction.transaction_type == TransactionType.EXPENSE and (problem := line_price_issue(item)):
+                issues.append(problem)
 
             amount_fields = {
                 "unit_price_amount": item.unit_price_amount,
@@ -241,6 +325,12 @@ class ReconciliationService:
             gross_items = item_gross_total(transaction).quantize(Decimal("0.01"))
             subtotal_delta = (transaction.subtotal_amount - gross_items).quantize(Decimal("0.01"))
             self._append_reconciliation_issue(issues, "subtotal", subtotal_delta, gross_items)
+        # A printed line subtotal can mask a conflicting charged line even
+        # when there is no printed order subtotal.
+        if transaction.items and (
+            transaction.subtotal_amount is not None
+            or any(item.line_subtotal_amount is not None for item in transaction.items)
+        ):
             allocated_discount = sum((money(item.line_discount_amount) for item in transaction.items), ZERO)
             allocated_tax = sum((money(item.line_tax_amount) for item in transaction.items), ZERO)
             allocated_fee = sum((money(item.line_fee_amount) for item in transaction.items), ZERO)

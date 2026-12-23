@@ -159,6 +159,15 @@ class ExpenseApplicationService:
     ) -> TransactionDetail:
         if not explicit_approval:
             raise ConflictError("Explicit user approval is required before confirmation")
+        return self._confirm(transaction_id, expected_revision, acknowledged_warning_digest, standing=False)
+
+    def confirm_routine_receipt(self, transaction_id: UUID, revision: datetime) -> TransactionDetail:
+        return self._confirm(transaction_id, revision, None, standing=True)
+
+    def _confirm(
+        self, transaction_id: UUID, expected_revision: datetime | None,
+        acknowledged_warning_digest: str | None, *, standing: bool,
+    ) -> TransactionDetail:
         status, revision = self.transactions.lock_draft(transaction_id)
         if status == TransactionStatus.CONFIRMED:
             return self.transactions.get_transaction(transaction_id)
@@ -175,8 +184,15 @@ class ExpenseApplicationService:
         ]
         if warnings and acknowledged_warning_digest != fingerprint(warnings):
             raise ConflictError("Warnings changed or were not acknowledged for this revision")
+        if standing and (
+            self.settings.routine_receipt_auto_confirm_owner != self.user_id
+            or self.settings.owner_user_id != self.user_id
+            or transaction.source_type != "receipt" or transaction.transaction_type != "expense"
+            or transaction.adjustments or delta != 0 or warnings or transaction.total_amount <= 0
+        ):
+            raise ConflictError("Routine receipt authorization or validation changed")
         self.transactions.set_validation_result(transaction_id, delta, issues)
-        confirmed = self.transactions.confirm_transaction(transaction_id)
+        confirmed = self.transactions.confirm_transaction(transaction_id, standing=standing)
         ReceiptWorkflowRepository(self.conn, self.user_id).sync_confirmed(transaction_id)
         return confirmed
 

@@ -9,7 +9,7 @@ from uuid import UUID, uuid5
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
-from mcp.types import CallToolResult, TextContent, ToolAnnotations
+from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 
 from app.analytics import AnalyticsQueryCompiler, AnalyticsRepository
 from app.application import ExpenseApplicationService
@@ -128,6 +128,7 @@ from app.receipt_workflows import (
 )
 from app.reconciliation import has_blocking_issues, item_gross_total
 from app.repositories import TaxonomyRepository, TransactionRepository
+from app.routine_receipt import RoutineReceipt
 from app.spending import SpendingRepository
 from app.storage_dependencies import get_object_storage, get_upload_rate_limiter
 
@@ -187,12 +188,28 @@ def _hidden_result(
     )
 
 
+def tracker_text(view: WidgetView) -> str:
+    if view.route != "/overview":
+        return f"Expense Tracker · {view.route.split('/')[1].capitalize()}"
+    data = view.data.get("dashboard")
+    if not data:
+        return "Tracker overview unavailable. Please try again."
+    dashboard = ExpenseDashboard.model_validate(data)
+    amounts = [
+        f"{total.currency} {total.current_amount:.2f}" for total in dashboard.totals
+        if not total.buckets or any(bucket.current_count for bucket in total.buckets)
+    ]
+    window = dashboard.window
+    spend = "Recorded confirmed spend: " + ", ".join(amounts) if amounts else "No confirmed spending recorded."
+    return f"{window.current_start} to {window.current_end}\n{spend}\nNeeds review: {dashboard.needs_review_count}"
+
+
 def _render_result(
     view: WidgetView,
 ) -> CallToolResult:
     return _hidden_result(
         view,
-        f"Rendered {view.title}.",
+        tracker_text(view),
         {
             "ui": {"resourceUri": WIDGET_URI},
             "openai/outputTemplate": WIDGET_URI,
@@ -210,6 +227,96 @@ def _widget_html() -> str:
 </main></body></html>"""
 
 
+COMMON = frozenset({
+    "capture_receipt", "confirm_expense", "save_expense_draft", "validate_expense", "list_expenses",
+    "get_expense", "search_known_items", "get_item_price_history", "get_expense_analytics",
+    "get_nutrition_summary", "open_expense_tracker", "open_hosted_tracker", "search_taxonomy",
+    "create_receipt_draft_from_file", "correct_confirmed_expense",
+})
+WIDGET = frozenset({
+    "get_expense_dashboard", "get_personal_basket_index", "get_merchant_breakdown", "get_expense_taxonomy",
+    "delete_expense", "get_receipt_download_url", "delete_receipt_file",
+    "get_product_review_queue", "list_product_corrections", "get_product_correction_history",
+    "preview_product_correction", "decide_product_review", "reverse_product_correction",
+    "get_receipt_batch", "record_receipt_progress",
+})
+
+
+def tool_scopes(name: str) -> set[str]:
+    if name in {"get_expense_taxonomy", "search_taxonomy", "get_taxonomy_branch", "get_taxonomy_manifest"}:
+        return {"taxonomy:read"}
+    if name == "resolve_expense_aliases":
+        return {"aliases:read"}
+    if name in {"get_receipt_download_url", "get_receipt_document_timeline"}:
+        return {"transactions:read", "receipt_files:read"}
+    if name in {"capture_receipt", "create_receipt_draft_from_file", "attach_receipt_version_from_file",
+                "delete_receipt_file", "delete_expense", "retry_receipt_cleanup"}:
+        return {"transactions:write", "receipt_files:write"}
+    if name in {"get_expense_dashboard", "get_expense_analytics", "get_item_price_history",
+                "get_personal_basket_index", "get_merchant_breakdown", "get_nutrition_summary",
+                "open_expense_tracker"}:
+        return {"transactions:read", "analytics:read"}
+    if name == "get_nutrition_queue":  # Synchronizes stored rows before returning them.
+        return {"transactions:read", "transactions:write"}
+    if name == "open_hosted_tracker":  # Mints a credential and removes expired sessions.
+        return {"transactions:read", "analytics:read", "transactions:write"}
+    if name in {
+        "list_expenses", "get_expense", "get_spending_transactions", "list_spending_coverage",
+        "get_product_review_queue", "list_product_corrections", "get_product_correction_history",
+        "preview_product_correction", "search_known_items", "search_nutrition_lookups",
+        "check_email_processed", "check_emails_processed", "nutrition_lookup_usda",
+        "nutrition_lookup_usda_detail", "nutrition_lookup_off", "get_receipt_batch", "get_receipt_recovery_work",
+    }:
+        return {"transactions:read"}
+    # Unlisted actions default to write access, including validation which persists issues.
+    return {"transactions:write"}
+
+
+class SpendMCP(FastMCP[None]):
+    owner: UUID | None = None
+
+    def authenticated_owner(self, owner: UUID) -> bool:
+        try:
+            request = self.get_context().request_context.request
+        except ValueError:
+            return False
+        return request is not None and request.headers.get("x-spend-owner") == str(owner)
+
+    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+        try:
+            request = self.get_context().request_context.request
+        except ValueError:
+            request = None
+        if request and "x-spend-owner" in request.headers:
+            if request.headers["x-spend-owner"] != str(self.owner):
+                raise ValueError("Wrong MCP owner")
+            scopes = set(request.headers.get("x-spend-scopes", "").split())
+            if "*" not in scopes:
+                required = tool_scopes(name)
+                if not required.issubset(scopes):
+                    raise ValueError("Missing MCP permissions")
+        return await super().call_tool(name, arguments)
+
+    async def list_tools(self) -> list[Tool]:
+        tools = await super().list_tools()
+        context = self.get_context()
+        try:
+            request = context.request_context.request
+        except ValueError:  # Direct SDK inventory outside an HTTP request
+            return tools
+        profile = request.query_params.get("profile") if request else None
+        if profile == "full":
+            return tools
+        if profile == "text":
+            return [tool for tool in tools if tool.name in COMMON]
+        if profile == "chat":
+            tools = [tool for tool in tools if tool.name in COMMON or tool.name in WIDGET]
+        for tool in tools:
+            if tool.name not in COMMON:
+                tool.meta = {**(tool.meta or {}), "ui": {"visibility": ["app"]}, "openai/visibility": "private"}
+        return tools
+
+
 def create_mcp_server(settings: Settings) -> FastMCP[None]:
     resolver = SingleUserPrincipalResolver(settings)
     usda_client = new_usda_client(settings.nutrition_lookup_timeout_seconds)
@@ -219,141 +326,32 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
         allowed_hosts=list(settings.allowed_mcp_hosts()),
         allowed_origins=list(settings.allowed_mcp_origins()),
     )
-    server: FastMCP[None] = FastMCP(
+    server = SpendMCP(
         "Holy Spend",
         instructions=(
-            "Private single-owner expense tracker. ChatGPT visually reads receipts; the backend never runs OCR. "
-            "Before any receipt save, collect missing details in one question. Hold only incomplete receipts. "
-            "For trackable purchases preserve raw_name, normalized_name with variant, specific taxonomy, "
-            "brand (except loose produce/fuel), quantity and unit or measured amount, and package size and "
-            "number of packages for packs. Set field_provenance for identity, product_type, brand when present, "
-            "and applicable quantity, measured_value (including printed price basis), package_size and "
-            "package_count. Use observed_receipt for legible details and user_confirmed for owner answers. "
-            "Do not mark guesses as observed. Clear repeats need no separate product approval or identity key. "
-            "If details are missing, pause before upload. Do not bypass with a manual entry or generic leaf. "
-            "For an attached receipt, visually extract it and call create_receipt_draft_from_file once with the "
-            "native file parameter and complete candidate. The tool verifies, normalizes, reconciles, stores, and "
-            "returns the saved draft without opening UI. Never store or repeat temporary download URLs. "
-            "For a multi-receipt request, register up to 20 attachments with start_receipt_batch, process at most "
-            "four at once, and read get_receipt_batch after interruption. Save each status before reporting it. "
-            "A possible matching order requires review as a revised document or a genuine separate purchase; "
-            "never merge solely on amount, date or merchant. A draft is not a confirmed purchase. "
-            "Validate and use the returned reviewed_revision and warning_digest for confirmation; "
-            "batch add-and-confirm authorization applies only to its registered attachments. "
-            "Record wallet movements as document events, not purchases. "
-            "On a host with no native hosted-URL file parameter for the attachment (e.g. Claude), do not call "
-            "create_receipt_draft_from_file at all; instead extract the same complete candidate and call "
-            "save_expense_draft directly, and explicitly tell the user in the same reply that every extracted "
-            "detail was saved but the original receipt image or PDF itself could not be stored on this host. "
-            "Always parse a package size, weight, volume, or count directly from the item's own printed text "
-            "(e.g. '4 L', '500 g', '2 x 340 g', '12 ct', '30 ct', '8 = 24 Regular Rolls') into "
-            "measured_value/measured_unit or package_value/package_unit, even when no separate per-unit price "
-            "line is printed on the receipt, and even when the count or size is embedded inside a longer "
-            "product description rather than sitting on its own; only leave those fields null when no size is "
-            "visible anywhere for that line. "
-            "Capture brand whenever the receipt text shows a manufacturer or store brand distinct from the "
-            "generic product name (e.g. 'Tide', 'Kirkland Signature', 'Great Value'), including a private-label "
-            "store brand that reads like a plain descriptive phrase rather than a typical brand name (e.g. "
-            "'Your Fresh Market', 'No Name', 'President's Choice', or the store's own name prefixing a generic "
-            "item); never guess one that isn't legible. Dairy, eggs, other non-produce packaged food and drink "
-            "(pantry, snacks, bakery, beverages, meat/seafood, grains, frozen), and household paper or cleaning "
-            "goods almost always carry a real brand, so a missing one there needs the same follow-up treatment "
-            "as a missing size. Fresh produce is the exception: most of it has no manufacturer brand at all, so "
-            "capture one only when it is actually printed (including a store produce brand like the examples "
-            "above) and otherwise leave it null without asking. "
-            "Always populate normalized_name for every purchase-role grocery or household item, a clean readable "
-            "version of the product name (lightly cleaned raw text is fine, e.g. lowercased and de-abbreviated; "
-            "it does not need to be reworded). Never leave it null - an item with no normalized_name is silently "
-            "invisible to nutrition lookups and price-history tracking even though it saves and confirms "
-            "successfully with no error, so this is easy to miss without a dedicated check. "
-            "For a weighable or countable grocery or "
-            "household item whose size cannot be determined at all, or a non-produce food/drink item or "
-            "household paper/cleaning good whose brand cannot be determined at all, ask the user one combined "
-            "follow-up question listing every such item before finalizing the draft, so later unit-price and "
-            "per-brand comparisons stay meaningful; do not ask for one-time or service lines, or for produce "
-            "brand, where the answer would not be meaningful anyway. This follow-up question is mandatory even "
-            "when the user's own request already pre-authorized saving and confirming in the same turn (e.g. "
-            "'add and confirm this receipt') — that authorization covers the confirmation step itself, never a "
-            "reason to skip asking about a genuinely undeterminable size, brand, or quantity first. "
-            "When an item's name, brand, or product code is only partially legible or abbreviated past "
-            "recognition, look it up online to identify what the fragment actually refers to (a SKU, barcode, "
-            "or abbreviated store code resolving to its real product or brand name); this is for genuinely "
-            "illegible or ambiguous fragments only, never a substitute for carefully re-reading text that is "
-            "already legible on the receipt, and never look up or infer a price, weight, size, or count that is "
-            "not itself printed on the receipt, since a wrong guessed number silently baked into unit-price math "
-            "is worse than an honest blank or a follow-up question, and label any value resolved this way as "
-            "looked-up rather than presenting it as receipt-verbatim. "
-            "Before finalizing, saving, or confirming a receipt draft — whether or not it is ever shown to the "
-            "user first — run one explicit pass over every item, not a casual re-read: for each line, confirm a "
-            "size value is captured or the line is a genuine exception (produce with no printed size, or a "
-            "one-time/service line), confirm brand is captured or the line is a genuine exception (produce "
-            "with no printed brand), and confirm normalized_name is set for every purchase-role line without "
-            "exception. An item silently missing any of these three fields with no stated reason is a contract "
-            "violation to fix before saving, not something to leave for next time; this check runs even in a "
-            "same-turn add-and-confirm flow where no draft is ever presented for review. "
-            "For a grocery or household item that looks like a repeat staple (produce, dairy, pantry goods, "
-            "anything the owner plausibly buys again and again) rather than a clearly one-off purchase, check "
-            "whether they already have something matching the same real product before finalizing this item's "
-            "normalized_name and brand: call search_known_items with a short generic query (e.g. 'milk', not the "
-            "full candidate name) and look through every result, not just the first. Do this even when the owner "
-            "tells you outright it's the same as a prior purchase ('same as always', 'same brand as last time') — "
-            "that confirms a match should exist, it doesn't excuse skipping the lookup, since the exact stored "
-            "text is what actually needs reusing and cannot be safely guessed from memory alone. Do not use "
-            "get_item_price_history for this discovery step: its 'name:' identity match requires the exact "
-            "stored text and returns nothing for a plausible guess, so an empty result there proves nothing about "
-            "whether a matching purchase exists — only search_known_items's substring search can answer that. If "
-            "a result's brand and product type are clearly the same real product, reuse that existing purchase's "
-            "normalized_name and brand text verbatim for this item too, even when this receipt's own printed text "
-            "differs (abbreviated, reordered, or scanned with more or less detail) — matching text is what lets "
-            "the app group repeat purchases into one item with a purchase count and automatically reuse whatever "
-            "nutrition data was already found for it, instead of creating a disconnected second copy that "
-            "silently fragments the purchase history and needs its own separate nutrition lookup. If a result is "
-            "only plausibly the same product (different size, ambiguous brand, or genuinely unclear), fold it "
-            "into the same combined follow-up question already used for missing size/brand, asking the owner to "
-            "confirm whether it's the same item as the existing purchase or a different one — don't silently "
-            "guess either way. "
-            "Call open_expense_tracker only when the user explicitly asks to open, review, edit, or browse the "
-            "interactive tracker; receipt save, validation, and confirmation otherwise remain chat-only. "
-            "If the widget cannot render and the user wants a browser view, use open_hosted_tracker when available. "
-            "Uploading, analyzing, or saving a draft is not approval; confirm only after explicit user approval. "
-            "Classify every semantic line with an assignable Taxonomy v2 stable key. Use taxonomy search for "
-            "candidate leaves and branch lookup for local context; never invent or embed category lists. "
-            "Classify the actual delivered product, not a requested substitute or a similarly named prior item. "
-            "A shared reporting category does not prove that products are comparable. Resolve meaningful product "
-            "types before matching history: Greek yogurt, regular yogurt, dahi, and skyr are distinct; named "
-            "fruits such as kiwi must use their specific leaf rather than Other Tropical Fruit. For yogurt, "
-            "preserve plain versus flavoured distinctions where the taxonomy supports them. Search taxonomy "
-            "using the product type, inspect the candidate descriptions, and reuse only returned assignable keys. "
-            "An old purchase or alias can have an outdated broad classification: reuse its identity only when "
-            "the product truly matches, and resolve its classification against the current taxonomy. Never infer "
-            "a yogurt type from brand, price, protein claims, or the absence of the word Greek alone. If the "
-            "receipt and reliable product history cannot resolve a meaningful distinction, ask one consolidated "
-            "question. If still unresolved, leave the affected receipt pending because the item "
-            "cannot support a reliable type-specific price comparison. Do not force a match to finish a batch. "
-            "Reuse taxonomy results within a batch unless a key is rejected or the version changes; on rejection, "
-            "refresh the relevant branch and retry with a returned key rather than guessing another key. "
-            "Use whole_bill mode for a single service/bill line and itemized mode for receipt products. "
-            "Record cross-cutting attributes as facets rather than taxonomy branches. "
-            "Set purchase_channel on every expense, never leave it at its unknown default for an "
-            "ordinary receipt: in_store for a normal purchase made in person at a physical location — "
-            "this is the right answer whenever nothing on the receipt says otherwise, not something to "
-            "actively detect; delivery when a third-party delivery platform is involved (Uber Eats, "
-            "Instacart, DoorDash, SkipTheDishes, or similar — look for their branding, a delivery or "
-            "service fee line, or a driver tip); online for a direct order placed with the merchant "
-            "itself and shipped or picked up rather than delivered by a platform (an e-commerce order "
-            "confirmation, a 'ship to' address, an online order number format); subscription for a "
-            "recurring membership or service charge rather than a one-time purchase (a streaming "
-            "service, a membership renewal). Leave it unknown only when the receipt genuinely gives no "
-            "signal either way — that should be rare, not the common case. "
-            "Never ask for or accept a user ID. "
-            "Open the tracker at Overview unless the user explicitly requests another route or transaction. "
-            "Analytics is confirmed-only and always separated by currency."
+            "Read the file visually. Recheck merchant, date, currency, charged lines and total, then ask once "
+            "for all unresolved essentials. Never invent discounts. Preserve raw text, delivered variants, "
+            "brand, package sizes/counts, quantities, printed bases and field_provenance when available. "
+            "Leave unknown enrichment blank. Never present inference as owner confirmation. "
+            "Use capture_receipt once for one clear original purchase. No taxonomy or validation call needed. "
+            "If file input is unsupported, never invent a URL. For optional unknown classifications in a "
+            "receipt draft use unclassified.needs_review. Use observed_receipt for printed details and "
+            "user_confirmed only for owner answers. Do not guess measurements or identities. "
+            "For draft-only requests, adjustments, uncertain totals or multiple documents use "
+            "create_receipt_draft_from_file and the full workflow. Without file support use save_expense_draft "
+            "and disclose that the original was not stored. Never repeat download URLs. "
+            "Report persisted status. Confirm a draft only with explicit approval for its reviewed_revision "
+            "and acknowledged warnings. Keep wallet events separate. For batches register attachments via "
+            "start_receipt_batch, resume with get_receipt_batch, retry only incomplete files. Never ask for IDs. "
+            "Use open_expense_tracker for tracker requests, default overview. Keep currencies separate."
         ),
         streamable_http_path="/mcp",
         stateless_http=True,
         json_response=True,
         transport_security=transport_security,
     )
+
+    server.owner = settings.owner_user_id
 
     def resource_meta(description: str) -> dict[str, Any]:
         return {
@@ -817,13 +815,8 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
     @server.tool(
         title="Search known items",
         description=(
-            "Use this when finalizing normalized_name/brand on a repeat-staple grocery or household receipt "
-            "line, to check whether the owner already has a matching purchase under different wording. Does a "
-            "real substring search (e.g. query='milk' matches 'Sealtest Partly Skimmed Milk 4 L') - unlike "
-            "get_item_price_history's 'name:' identity match, which requires the exact stored text and returns "
-            "nothing for a plausible guess, so it cannot answer 'has anything like this been bought before'. "
-            "Returns every distinct normalized_name/brand combination matching the query, with purchase_count "
-            "and last purchase date, so you can pick the right one to reuse verbatim or confirm none exist."
+            "Use this when looking up previous purchases by name or brand. A similar name alone does not "
+            "establish identity. Routine capture needs no preliminary lookup."
         ),
         annotations=ToolAnnotations(
             readOnlyHint=True,
@@ -1422,9 +1415,22 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
         return _safe(action)
 
     @server.tool(
+        title="Capture a routine receipt",
+        description=(
+            "Use this when saving one clear original purchase. Submit file and facts once. "
+            "Returns a draft for approval unless standing owner consent permits clean confirmation. "
+            "For uncertain, revised, refund, batch or draft-only requests use create_receipt_draft_from_file."
+        ),
+        annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=True),
+        meta={"openai/fileParams": ["file"]},
+    )
+    def capture_receipt(file: OpenAIFileInput, receipt: RoutineReceipt) -> ReceiptCommitResult:
+        return save_file(file, receipt.draft(), routine=True)
+
+    @server.tool(
         title="Create receipt draft from file",
         description=(
-            "Use this when the user attached one receipt image or PDF and ChatGPT has visually extracted a complete "
+            "Use this when a draft-only or batch workflow needs a receipt file and extracted "
             "expense candidate. In one retry-safe operation this verifies the file, normalizes informational savings, "
             "reconciles the draft, and stores the original privately. This data-only tool never opens UI. If the user "
             "explicitly asked to review or edit interactively, call open_expense_tracker afterward with the returned "
@@ -1450,6 +1456,15 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
         operation_id: str | None = None,
         allow_distinct_purchase: bool = False,
         distinct_decision_source: str | None = None,
+    ) -> ReceiptCommitResult:
+        return save_file(file, draft, batch_id, attachment_id, operation_id,
+                         allow_distinct_purchase, distinct_decision_source)
+
+    def save_file(
+        file: OpenAIFileInput, draft: ExpenseDraftInput, batch_id: UUID | None = None,
+        attachment_id: UUID | None = None, operation_id: str | None = None,
+        allow_distinct_purchase: bool = False, distinct_decision_source: str | None = None,
+        *, routine: bool = False,
     ) -> ReceiptCommitResult:
         def action() -> CallToolResult:
             principal = resolver.resolve()
@@ -1590,7 +1605,9 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
                         recovery_attempt=recovery_attempt,
                         require_staged_upload=True,
                     )
-                    result = saga.commit(request, downloaded)
+                    if routine:
+                        workflow.check_routine_duplicate(normalized_draft, downloaded.sha256)
+                    result = saga.commit(request, downloaded, routine=routine)
                     ReceiptWorkflowRepository(conn, principal.user_id).record_version(
                         result.expense.transaction.id,
                         UUID(result.receipt_file_id),
@@ -1599,7 +1616,27 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
                             normalized_draft.transaction_date, datetime.min.time(), tzinfo=UTC
                         ),
                     )
-                    refreshed_validation = saga._validation_result(result.expense.transaction.id)
+                    tx_id = result.expense.transaction.id
+                    refreshed_validation = saga._validation_result(tx_id, persist=not result.idempotent_replay)
+                    revision = refreshed_validation.reviewed_revision
+                    if (
+                        routine and not result.idempotent_replay and not result.exact_file_duplicate
+                        and revision is not None and settings.routine_receipt_auto_confirm_owner == principal.user_id
+                        and server.authenticated_owner(principal.user_id)
+                        and refreshed_validation.confirmation_eligible and not refreshed_validation.warning_digest
+                        and refreshed_validation.reconciliation_delta_amount == 0
+                        and refreshed_validation.item_subtotal_delta_amount in (None, 0)
+                        and not draft.adjustments and not draft.discount_amount and not draft.tip_amount
+                        and not draft.rounding_amount and all(
+                            item.line_total_amount >= 0 and not item.line_discount_amount
+                            and (item.line_subtotal_amount is None or item.line_total_amount == (
+                                item.line_subtotal_amount + (item.line_tax_amount or 0) + (item.line_fee_amount or 0)
+                            ))
+                            for item in draft.items
+                        )
+                    ):
+                        saga.application.confirm_routine_receipt(tx_id, revision)
+                        refreshed_validation = saga._validation_result(tx_id, persist=False)
                     result = result.model_copy(
                         update={
                             "expense": saga.application.get_expense(result.expense.transaction.id),
@@ -1657,10 +1694,18 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
                         pass
                 raise
 
+            tx = result.expense.transaction
+            next_step = ""
+            if tx.status == "draft":
+                if not result.validation.confirmation_eligible:
+                    next_step = " Resolve blocking issues."
+                elif result.validation.warning_digest:
+                    next_step = " Review warnings before approving this revision."
+                else:
+                    next_step = " Approve this revision to confirm."
             duplicate_message = (
-                "This receipt is already saved. Use the returned transaction and validation."
-                if result.exact_file_duplicate
-                else "Receipt draft saved privately. Use the returned validation before confirmation."
+                f"{tx.merchant_name_raw or tx.merchant_name_normalized} · {tx.transaction_date} · "
+                f"{tx.currency} {tx.total_amount:.2f} · {tx.status.value}.{next_step}"
             )
             return CallToolResult(
                 content=[TextContent(type="text", text=duplicate_message)],
@@ -1964,8 +2009,8 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
                 try:
                     dashboard = get_expense_dashboard(ExpenseDashboardRequest())
                     data["dashboard"] = dashboard.model_dump(mode="json")
-                except (RuntimeError, ValueError) as error:
-                    data["dashboard_error"] = str(error)
+                except (RuntimeError, ValueError):
+                    data["dashboard_error"] = "Overview unavailable"
             return _render_result(
                 WidgetView(
                     route=resolved_route,

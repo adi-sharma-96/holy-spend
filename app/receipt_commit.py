@@ -23,6 +23,7 @@ from app.receipt_recovery import CleanupAttempt, ReceiptRecoveryRepository
 from app.receipt_workflows import ReceiptWorkflowRepository, VersionAttachInput, fingerprint
 from app.reconciliation import ReconciliationService, has_blocking_issues, item_gross_total
 from app.repositories import TransactionRepository
+from app.routine_receipt import classify
 
 
 class ReceiptCommitSaga:
@@ -53,6 +54,7 @@ class ReceiptCommitSaga:
         self,
         request: ReceiptCommitRequest,
         downloaded: DownloadedReceipt,
+        *, routine: bool = False,
     ) -> ReceiptCommitResult:
         request_hash = request.payload_hash()
         self.receipts.acquire_commit_lock(request.file_sha256)
@@ -78,6 +80,8 @@ class ReceiptCommitSaga:
         if request.draft.currency not in self.settings.supported_currencies:
             raise InvalidUploadError(f"Unsupported currency: {request.draft.currency}")
 
+        if routine:
+            request = request.model_copy(update={"draft": classify(self.conn, self.user_id, request.draft)})
         transaction_id = request.transaction_id
         if transaction_id is None:
             transaction_id = uuid5(self.user_id, f"receipt-file:{request.file_sha256}")

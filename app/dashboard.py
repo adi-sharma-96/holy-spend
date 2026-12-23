@@ -921,7 +921,7 @@ class DashboardRepository:
             /* dashboard:personal-basket */
             select {self._repeat_columns} i.raw_name, i.concept_id, i.variant_id, t.id as transaction_id,
                    i.normalized_name, i.brand, node.stable_key as taxonomy_key,
-                   i.normalized_unit, i.normalized_unit_price_amount as price,
+                   node.name as taxonomy_name, i.normalized_unit, i.normalized_unit_price_amount as price,
                    i.line_total_amount, t.transaction_date,
                    coalesce(t.merchant_name_normalized, t.merchant_name_raw) as merchant,
                    t.currency, i.product_identity_key, i.product_type_key,

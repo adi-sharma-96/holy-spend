@@ -1238,7 +1238,7 @@ class TransactionRepository:
             persisted.append(candidate.model_copy(update={"id": row["id"], "transaction_id": transaction_id}))
         return persisted
 
-    def confirm_transaction(self, transaction_id: UUID) -> TransactionDetail:
+    def confirm_transaction(self, transaction_id: UUID, *, standing: bool = False) -> TransactionDetail:
         current = self.get_transaction(transaction_id)
         if current.status == TransactionStatus.CONFIRMED:
             return current
@@ -1254,9 +1254,11 @@ class TransactionRepository:
                 classification_reviewed_at = now()
             where transaction_id = %(transaction_id)s
               and user_id = %(user_id)s
-              and classification_review_status <> 'reviewed'
+              and not %(standing)s
+              and classification_review_status = 'suggested'
+              and taxonomy_node_id not in (select id from taxonomy_nodes where stable_key='unclassified.needs_review')
             """,
-            {"transaction_id": transaction_id, "user_id": self.user_id},
+            {"transaction_id": transaction_id, "user_id": self.user_id, "standing": standing},
         )
         result = self.conn.execute(
             """
@@ -1268,8 +1270,11 @@ class TransactionRepository:
         )
         if result.rowcount == 0:
             raise NotFoundError("Transaction not found")
-        self.write_aliases_from_confirmed_items(transaction_id)
-        self.add_audit_event("transaction", transaction_id, "confirmed", {})
+        if not standing:
+            self.write_aliases_from_confirmed_items(transaction_id)
+        self.add_audit_event("transaction", transaction_id, "confirmed", {
+            "approval": "routine_receipt_owner_config" if standing else "explicit",
+        })
         return self.get_transaction(transaction_id)
 
     def resolve_aliases(
@@ -1832,6 +1837,8 @@ class TransactionRepository:
         transaction: TransactionDetail,
         item: TransactionItem,
     ) -> None:
+        if item.taxonomy_node_key == "unclassified.needs_review" or item.classification_review_status == "needs_review":
+            return
         source_name = item.raw_name or item.interpreted_name or item.normalized_name
         if not source_name:
             return

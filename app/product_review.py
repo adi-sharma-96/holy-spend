@@ -159,7 +159,7 @@ class ProductReviewRepository:
                    i.measured_value, i.measured_unit, i.normalized_unit,
                    i.normalized_unit_price_amount, i.normalized_price_is_estimated,
                    i.unit_price_amount, i.unit_price_basis_value, i.line_total_amount,
-                   i.classification_review_status, node.stable_key as taxonomy_key,
+                   i.classification_review_status, node.stable_key as taxonomy_key, node.name as taxonomy_name,
                    t.currency, t.transaction_date, t.id as transaction_id,
                    coalesce(t.merchant_name_normalized, t.merchant_name_raw) as merchant,
                    exists(select 1 from transaction_adjustments a

@@ -11,6 +11,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.errors import ConflictError, NotFoundError
+from app.plugin_models import ExpenseDraftInput
 
 AttachmentState = Literal[
     "extraction_pending",
@@ -325,6 +326,32 @@ class ReceiptWorkflowRepository:
                 "user_id": self.user_id,
             },
         )
+
+    def check_routine_duplicate(self, draft: ExpenseDraftInput, digest: str) -> None:
+        # Serialize alternate images even without a provider order number.
+        params = {
+            "owner": self.user_id, "merchant": draft.merchant_name_raw, "day": draft.transaction_date,
+            "normalized": draft.merchant_name_normalized,
+            "amount": draft.total_amount, "currency": draft.currency, "hash": digest,
+            "number": draft.receipt.receipt_number if draft.receipt else None,
+        }
+        self.conn.execute(
+            "select pg_advisory_xact_lock(hashtextextended(%(owner)s::text || ':routine', 0))", params,
+        )
+        row = self.conn.execute(
+            """select t.id from transactions t left join receipts r on r.transaction_id=t.id and r.user_id=t.user_id
+               where t.user_id=%(owner)s and t.status <> 'void'
+                 and (lower(trim(t.merchant_name_raw))=lower(trim(%(merchant)s))
+                      or t.merchant_name_normalized=%(normalized)s)
+                 and ((t.transaction_date=%(day)s and t.currency=%(currency)s
+                       and (t.total_amount=%(amount)s or r.receipt_number is null or %(number)s::text is null))
+                      or r.receipt_number=%(number)s)
+                 and not exists (select from receipt_commit_requests c
+                      where c.user_id=t.user_id and c.source_file_sha256=%(hash)s)
+               limit 1""", params,
+        ).fetchone()
+        if row:
+            raise ConflictError(f"Possible existing purchase {row['id']}. Review before saving a separate draft.")
 
     def find_order_candidate(
         self,
