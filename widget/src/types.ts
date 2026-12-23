@@ -127,6 +127,7 @@ export type ExpenseSnapshot = {
 export type DashboardPeriod = "month" | "30d" | "90d" | "year";
 
 export type SpendingComparison = {
+  recorded_delta_percent?: string | number | null;
   current_amount: string | number;
   previous_amount: string | number;
   current_count: number;

@@ -361,6 +361,7 @@ class NutritionRepository:
                 from transaction_items i where i.user_id = t.user_id and i.transaction_id = t.id
             ) discounts
             where t.user_id = %(user_id)s and t.status = 'confirmed'
+              and item.item_role = 'purchase'
               and t.transaction_type in ('expense', 'refund') and t.currency = %(currency)s
               and t.transaction_date between %(start)s and %(end)s
               and category.stable_key like %(grocery_prefix)s

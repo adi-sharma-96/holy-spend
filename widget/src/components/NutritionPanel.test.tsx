@@ -221,3 +221,14 @@ describe("NutritionPanel", () => {
     expect(screen.getByText(/no grocery items in cad yet/i)).toBeInTheDocument();
   });
 });
+
+it("shows source-backed estimates even without exact labels", () => {
+  const group = { eligible_count: 1, eligible_spend: "8", purchased_protein_g: "100", cost_per_100g: "8" };
+  render(<NutritionPanel currency="CAD" onCloseItem={vi.fn()} onSelectItem={vi.fn()} status="ready"
+    summary={{ ...summary, protein_cost: {
+      groups: [{ ...group, match_type: "generic" }], total_count: 1, excluded_count: 0,
+      reasons: {}, detail_offset: 0, denominator: "Net", total_spend: "8", excluded_spend: "0", lines: [],
+    } }} />);
+  expect(screen.getByText(/≈ .*8.00 per 100 g · Estimated/)).toBeInTheDocument();
+  expect(screen.queryByText(/Verified/)).toBeNull();
+});

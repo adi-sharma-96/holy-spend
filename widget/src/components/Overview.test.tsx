@@ -552,6 +552,25 @@ describe("Overview", () => {
     expect(eatingMetaSpans[0]?.textContent).toContain("200.0%");
   });
 
+  it.each([[0, 12, "No records"], [0, 0, "$0.00"], [2, 12, "$0.00"]] as const)(
+    "uses the same missing-data rule for total and ordinary spend (%i records, %i unknown days)",
+    (count, unknown, expected) => {
+      const comparison = {
+        current_count: count, previous_count: 1, current_amount: 0, previous_amount: 20,
+        current_unknown_days: unknown, previous_unknown_days: 0, reasons: [], label: "Recorded",
+      };
+      const total = { ...demoDashboard.totals[0]!, current_amount: 0, delta_percent: null,
+        comparison, ordinary_comparison: comparison };
+      const { container } = render(<Overview dashboard={{ ...demoDashboard, totals: [total] }}
+        period="month" section="overview" transactionStatus="idle"
+        onSectionChange={vi.fn()} onPeriodChange={vi.fn()} onRefresh={vi.fn()}
+        onLoadTransactions={vi.fn()} onLoadCategoryBreakdown={vi.fn()}
+        onOpenTransaction={vi.fn()} onOpenPrice={vi.fn()} />);
+      expect(container.querySelector(".hero-amount")).toHaveTextContent(expected);
+      expect(container.querySelector(".ordinary-comparison strong")).toHaveTextContent(expected);
+    },
+  );
+
   it("hides the total delta chip when there is no confirmed spend this period", () => {
     render(
       <Overview

@@ -1,6 +1,6 @@
 import { buildCalendarMonth, busiestDay, parseIsoDate } from "../calendar";
 import { categoryIcon } from "../category-icons";
-import { compactDate, money, percent } from "../format";
+import { compactDate, missingSpend, money, recordedChange, recordedMonth } from "../format";
 import { Icon } from "../icons";
 import { DisplayAmount } from "./Money";
 import type { ExpenseDashboard, ExpenseSnapshot, NutritionSummary, TrackerSection } from "../types";
@@ -81,14 +81,15 @@ export function InlineLauncher({
       .filter((category) => category.currency === defaultTotal?.currency)
       .slice(0, 4) || [];
   const recent = dashboard?.recent_transactions.slice(0, 4) || [];
-  const priceChanges = dashboard?.price_changes.slice(0, 2) || [];
+  const priceHeadlines = dashboard?.insights.filter((item) => item.kind === "price").slice(0, 2) || [];
   const trendPoints =
     dashboard?.spend_trend.filter((point) => point.currency === defaultTotal?.currency) || [];
   const latestTrend = trendPoints[trendPoints.length - 1];
   const comparison = defaultTotal?.comparison;
   const trendMaximum = Math.max(...trendPoints.map((point) => Number(point.amount)), 1);
+  const hasSpend = defaultTotal && !missingSpend(comparison);
   const avgPerDay =
-    dashboard && defaultTotal
+    dashboard && hasSpend
       ? Number(defaultTotal.current_amount) / Math.max(1, daysElapsed(dashboard.window))
       : undefined;
   const secondaryTotal = dashboard?.totals.find(
@@ -98,14 +99,6 @@ export function InlineLauncher({
   const recentTotalAmount = recentSameCurrency
     ? recent.reduce((sum, transaction) => sum + Number(transaction.total_amount), 0)
     : undefined;
-  const priceUpCount =
-    dashboard?.price_changes.filter(
-      (change) => change.sample_size > 1 && Number(change.delta_percent) > 0,
-    ).length ?? 0;
-  const priceDownCount =
-    dashboard?.price_changes.filter(
-      (change) => change.sample_size > 1 && Number(change.delta_percent) < 0,
-    ).length ?? 0;
   const priceTrackedCount = dashboard?.price_changes.length ?? 0;
   const nutritionGradeDistribution =
     nutritionSummary?.grade_distribution?.filter((bucket) => Number(bucket.share_percent) > 0) || [];
@@ -218,13 +211,9 @@ export function InlineLauncher({
                 <Icon name="chevron" size={15} />
               </span>
               <strong>
-                <DisplayAmount
-                  value={
-                    defaultTotal
-                      ? money(defaultTotal.current_amount, defaultTotal.currency)
-                      : money(0, dashboard.default_currency)
-                  }
-                />
+                {hasSpend
+                  ? <DisplayAmount value={money(defaultTotal.current_amount, defaultTotal.currency)} />
+                  : "No records"}
               </strong>
               <small>{dashboard.window.label} confirmed spend</small>
               {(avgPerDay !== undefined || secondaryTotal) && (
@@ -238,7 +227,9 @@ export function InlineLauncher({
                   {secondaryTotal && (
                     <span>
                       <small>Also in {secondaryTotal.currency}</small>
-                      <strong>{money(secondaryTotal.current_amount, secondaryTotal.currency)}</strong>
+                      <strong>{missingSpend(secondaryTotal.comparison)
+                        ? "No records"
+                        : money(secondaryTotal.current_amount, secondaryTotal.currency)}</strong>
                     </span>
                   )}
                 </span>
@@ -335,7 +326,7 @@ export function InlineLauncher({
                   >
                     <i
                       style={{
-                        height: `${Math.max(8, (Number(point.amount) / trendMaximum) * 100)}%`,
+                        height: `${Math.max(0, (Number(point.amount) / trendMaximum) * 100)}%`,
                       }}
                     />
                     <small>{point.label}</small>
@@ -345,9 +336,9 @@ export function InlineLauncher({
               <span className="inline-feature-signal">
                 {latestTrend ? (
                   <>
-                    {latestTrend.period_end ? "Through " + compactDate(latestTrend.period_end) : latestTrend.label} · <strong>{money(latestTrend.amount, latestTrend.currency)}</strong>
+                    {latestTrend.period_end ? "Through " + compactDate(latestTrend.period_end) : latestTrend.label} · <strong>{recordedMonth(latestTrend)}</strong>
                     {comparison && comparison.delta_percent == null && (
-                      <small> · {dashboard.window.label}: {comparison.label}</small>
+                      <small> · {dashboard.window.label}: {comparison.recorded_delta_percent != null ? `${recordedChange(comparison.recorded_delta_percent)} recorded · tracking incomplete` : comparison.label}</small>
                     )}
                   </>
                 ) : (
@@ -367,67 +358,34 @@ export function InlineLauncher({
                 </span>
                 <Icon name="chevron" size={15} />
               </span>
-              {priceChanges.length ? (
+              {priceHeadlines.length ? (
                 <span className="inline-price-list">
-                  {priceChanges.map((change) => {
-                    const movement =
-                      change.delta_percent === null || change.delta_percent === undefined
-                        ? undefined
-                        : Number(change.delta_percent);
+                  {priceHeadlines.map((headline, index) => {
+                    const up = headline.tone === "negative";
                     return (
-                      <span
-                        className="inline-price-sig"
-                        key={`${change.identity_key}-${change.currency}-${change.normalized_unit}`}
-                      >
-                        <span
-                          className={`inline-price-dir ${
-                            !movement ? "" : movement > 0 ? "up" : "down"
-                          }`}
-                        >
-                          <Icon
-                            name={
-                              movement === undefined
-                                ? "sparkle"
-                                : movement > 0
-                                  ? "arrow-up"
-                                  : movement < 0 ? "arrow-down" : "chart"
-                            }
-                            size={14}
-                          />
+                      <span className="inline-price-sig" key={index}>
+                        <span className={`inline-price-dir ${up ? "up" : "down"}`}>
+                          <Icon name={up ? "arrow-up" : "arrow-down"} size={14} />
                         </span>
                         <span className="inline-price-copy">
-                          <strong>{change.label}</strong>
-                          <small>
-                            {money(change.current_price, change.currency)}/{change.normalized_unit}
-                            {change.current_merchant ? ` at ${change.current_merchant}` : ""}
-                          </small>
+                          <strong>{headline.title}</strong>
+                          <small>{headline.detail}</small>
                         </span>
-                        {movement === 0 ? <span className="inline-price-pct neutral">0%</span> : movement !== undefined ? (
-                          <span className={`inline-price-pct ${movement > 0 ? "up" : "down"}`}>
-                            {movement > 0 ? "+" : "−"}
-                            {percent(change.delta_percent)}
-                          </span>
-                        ) : (
-                          <span className="inline-price-pct neutral">Watching</span>
-                        )}
                       </span>
                     );
                   })}
                 </span>
+              ) : priceTrackedCount ? (
+                <strong>No price headlines</strong>
               ) : (
                 <>
                   <strong>Building price history</strong>
                   <small>Same product · same currency · same unit</small>
-                  <span className="inline-feature-signal">
-                    More comparable purchases unlock trends
-                  </span>
                 </>
               )}
               {priceTrackedCount > 0 && (
                 <span className="inline-feature-signal">
-                  {priceTrackedCount} product{priceTrackedCount === 1 ? "" : "s"} tracked
-                  {priceUpCount > 0 && ` · ${priceUpCount} up`}
-                  {priceDownCount > 0 && ` · ${priceDownCount} down`}
+                  {priceTrackedCount} product{priceTrackedCount === 1 ? "" : "s"} tracked · View history
                 </span>
               )}
             </button>
@@ -445,9 +403,9 @@ export function InlineLauncher({
                   <Icon name="chevron" size={15} />
                 </span>
                 <strong>
-                  <DisplayAmount
-                    value={money(calendar.total, defaultTotal?.currency || dashboard.default_currency)}
-                  />
+                  {calendar.count || latestTrend?.unknown_days === 0
+                    ? <DisplayAmount value={money(calendar.total, defaultTotal?.currency || dashboard.default_currency)} />
+                    : "No records"}
                 </strong>
                 <small>
                   {calendar.label}

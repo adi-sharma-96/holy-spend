@@ -3,46 +3,26 @@ from collections.abc import Mapping
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from app.measurements import normalize_unit
+from pydantic import ValidationError
+
+from app.normalization import product_text
 from app.plugin_models import ProteinCostGroup, ProteinCostLine, ProteinCostSummary, ProteinLabel
-from app.product_evidence import TRUSTED_MEASUREMENTS, EvidenceSource, ItemEvidence
+from app.product_evidence import EvidenceSource, ItemEvidence
+from app.purchase_quantity import purchase_measurement
 
 
-def _finite(value: Any) -> Decimal | None:
-    if value is None:
+def _protein_basis(lookup: Mapping[str, Any] | None) -> ProteinLabel | None:
+    if not lookup:
         return None
-    number = Decimal(str(value))
-    return number if number.is_finite() else None
-
-
-def _purchase_measurement(
-    row: Mapping[str, Any], evidence: ItemEvidence,
-) -> tuple[Decimal | None, str | None, str | None]:
-    value = row.get("measured_value")
-    unit = row.get("measured_unit")
-    if value is not None:
-        if evidence.measured_value.source not in TRUSTED_MEASUREMENTS:
-            return None, None, "unverified_measurement"
-    elif row.get("package_value") is not None:
-        if evidence.package_size.source not in TRUSTED_MEASUREMENTS:
-            return None, None, "unverified_package_size"
-        count = _finite(row.get("quantity"))
-        count_unit = normalize_unit(row.get("unit"))
-        if (count is None or count <= 0 or count != count.to_integral_value()
-                or evidence.package_count.source not in TRUSTED_MEASUREMENTS
-                or (row.get("unit") is not None and (count_unit is None or count_unit.normalized_unit != "each"))):
-            return None, None, "unverified_package_count"
-        value = row["package_value"] * count
-        unit = row.get("package_unit")
-    elif evidence.quantity.source in TRUSTED_MEASUREMENTS:
-        value = row.get("quantity")
-        unit = row.get("unit")
-    measurement = _finite(value)
-    definition = normalize_unit(unit)
-    if measurement is None or measurement <= 0 or definition is None or definition.normalized_unit == "each":
-        return None, None, "missing_physical_quantity"
-    base_unit = "g" if definition.normalized_unit == "kg" else "mL"
-    return measurement * definition.factor * 1000, base_unit, None
+    try:
+        if lookup.get("protein_label") is not None:
+            return ProteinLabel.model_validate(lookup["protein_label"])
+        facts = lookup.get("nutriments")
+        if isinstance(facts, Mapping) and facts.get("protein_100g") is not None:
+            return ProteinLabel(basis="per_100g", protein_g=facts["protein_100g"])
+    except ValidationError:
+        return None
+    return None
 
 
 def protein_cost_line(
@@ -50,9 +30,14 @@ def protein_cost_line(
 ) -> ProteinCostLine:
     """Evaluate one line in its recorded currency and original label units."""
     evidence = ItemEvidence.model_validate(row.get("field_provenance") or {})
-    label = ProteinLabel.model_validate(lookup["protein_label"]) if lookup and lookup.get("protein_label") else None
+    label = _protein_basis(lookup)
     amount = Decimal(str(row["price_amount"]))
-    quantity, unit, quantity_error = _purchase_measurement(row, evidence)
+    quantity, dimension, quantity_error = purchase_measurement(row, evidence)
+    if dimension == "each":
+        quantity, quantity_error = None, "missing_physical_quantity"
+    unit = {"kg": "g", "L": "mL"}.get(dimension or "")
+    if quantity is not None:
+        quantity *= 1000
     matched = lookup is not None and lookup["status"] == "matched"
     reason = None
     if row["transaction_type"] == "refund":
@@ -65,17 +50,29 @@ def protein_cost_line(
         reason = "invalid_purchase_cost"
     elif not matched:
         reason = "no_nutrition_match"
-    elif label is None or not lookup or not lookup.get("source_ref"):
+    elif label is None or not lookup or not all((lookup.get(k) or "").strip() for k in ("source", "source_ref")):
         reason = "original_label_unverified"
     elif label.product_identity_key and (
         evidence.identity.source != EvidenceSource.USER_CONFIRMED
         or row.get("product_identity_key") != label.product_identity_key
     ):
         reason = "unverified_exact_match"
+    elif not label.product_identity_key and lookup.get("matched_product_name") and (
+        product_text(lookup["matched_product_name"], row.get("brand"))
+        != product_text(row.get("normalized_name") or row["raw_name"], row.get("brand"))
+    ):
+        reason = "ambiguous_variant"
+    elif not lookup.get("protein_label") and not lookup.get("matched_product_name"):
+        reason = "missing_matched_product"
     elif quantity_error:
         reason = quantity_error
     elif not label.protein_g or label.protein_g <= 0:
         reason = "zero_or_unknown_protein"
+    elif (
+        (label.basis == "per_100g" and label.protein_g > 100)
+        or (label.basis == "per_serving" and label.serving_size_g and label.protein_g > label.serving_size_g)
+    ):
+        reason = "invalid_protein_basis"
 
     grams = None
     if reason is None and label is not None and quantity is not None:
@@ -99,8 +96,12 @@ def protein_cost_line(
         nutrition_source_ref=lookup.get("source_ref") if lookup else None,
         nutrition_recorded_at=lookup.get("updated_at") if lookup else None,
         nutrition_lookup_id=lookup.get("id") if lookup else None,
+        confidence="insufficient" if reason or not label else (
+            "verified" if label.product_identity_key else "estimated"
+        ),
         match_type=("exact" if label and label.product_identity_key else "generic") if label else None,
-        protein_label=label, purchase_quantity=quantity, purchase_unit=unit,
+        protein_label=label if lookup and lookup.get("protein_label") else None,
+        purchase_quantity=quantity, purchase_unit=unit,
         purchased_protein_g=grams, exclusion_reason=reason,
         cost_per_100g=(amount * 100 / grams).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if grams else None,
     )
@@ -114,6 +115,7 @@ def summarize_protein_cost(lines: list[ProteinCostLine], offset: int) -> Protein
         amount = sum((line.price_amount for line in subset), Decimal(0))
         grams = sum((line.purchased_protein_g or Decimal(0) for line in subset), Decimal(0))
         groups.append(ProteinCostGroup(
+            confidence="verified" if match_type == "exact" else "estimated",
             match_type=match_type, eligible_count=len(subset), eligible_spend=amount, purchased_protein_g=grams,
             cost_per_100g=(amount * 100 / grams).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if grams else None,
         ))

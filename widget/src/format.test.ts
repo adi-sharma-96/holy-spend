@@ -1,5 +1,27 @@
 import { describe, expect, it } from "vitest";
-import { quantityLabel } from "./format";
+import { money, quantityLabel, recordedChange, unitPrice, unitPriceLabel } from "./format";
+
+describe("price display", () => {
+  it("rounds unit prices to cents and preserves the receipt values", () => {
+    const item = { theme_slugs: [], line_total_amount: "5", normalized_unit_price_amount: "7.1456789", normalized_unit: "kg" };
+    expect(unitPriceLabel(item, "CAD")).toBe(`${money(7.15, "CAD")} / kg`);
+    expect(item.normalized_unit_price_amount).toBe("7.1456789");
+    expect(unitPriceLabel({ ...item, unit_price_amount: "1.499", unit: "L" }, "USD")).toBe(`${money(1.50, "USD")} / L`);
+    expect(unitPrice("9.994999", "CAD")).toBe(money(9.99, "CAD"));
+  });
+
+  it("distinguishes sub-cent prices from free and missing prices", () => {
+    expect(unitPrice("0.003421", "CAD")).toBe(`<${money(0.01, "CAD")}`);
+    expect(unitPrice(0, "CAD")).toBe(money(0, "CAD"));
+    expect(unitPrice(null, "CAD")).toBe("—");
+  });
+
+  it("preserves direction for recorded comparisons without arrows", () => {
+    expect(recordedChange("-12.3")).toBe("-12.3%");
+    expect(recordedChange(12)).toBe("+12.0%");
+    expect(recordedChange(0)).toBe("0.0%");
+  });
+});
 
 describe("quantityLabel", () => {
   it("prefers measured_value/measured_unit when present", () => {

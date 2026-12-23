@@ -69,6 +69,15 @@ const nutritionSummaryFixture: NutritionSummary = {
   ],
 };
 
+function preview(name: string) {
+  // Scope assertions to one button without recomputing every card's accessible
+  // name (including the entire calendar grid) for each assertion in jsdom.
+  const button = screen.getByText(name).closest("button");
+  if (!button) throw new Error(`Missing preview button: ${name}`);
+  expect(button).toHaveAccessibleName(new RegExp(name, "i"));
+  return button;
+}
+
 describe("InlineLauncher", () => {
   it("shows useful swipeable previews for every core workflow", () => {
     const onExpand = vi.fn();
@@ -86,9 +95,8 @@ describe("InlineLauncher", () => {
 
     expect(screen.getByText("Good to see you, Adi.")).toBeInTheDocument();
     expect(screen.queryByLabelText("Available tracker sections")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /overview/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /transactions/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /price watch/i })).toBeInTheDocument();
+    expect(preview("Overview")).toBeInTheDocument();
+    expect(preview("Transactions")).toBeInTheDocument();
     expect(screen.getByText("Farm Boy")).toBeInTheDocument();
     expect(screen.getByLabelText("Recorded monthly spending through the selected date").children).toHaveLength(6);
     const categories = screen.getByLabelText("Top spending categories");
@@ -104,20 +112,60 @@ describe("InlineLauncher", () => {
 
     expect(screen.getByText(/jul 26 · 5 items/i)).toBeInTheDocument();
 
-    const trendsCard = screen.getByRole("button", { name: /trends/i });
+    const trendsCard = preview("Trends");
     expect(within(trendsCard).queryByText(/12.8%/)).not.toBeInTheDocument();
 
-    const pricesCard = screen.getByRole("button", { name: /price watch/i });
-    expect(within(pricesCard).getByText("Apples")).toBeInTheDocument();
-    expect(within(pricesCard).getByText("Pasta")).toBeInTheDocument();
-    expect(within(pricesCard).getByText("−15.4%")).toBeInTheDocument();
+    const pricesCard = preview("Price Watch");
+    expect(pricesCard).toHaveTextContent("Coffee beans");
+    expect(pricesCard).toHaveTextContent("CAD 6.00 more at this quantity");
+    expect(pricesCard).not.toHaveTextContent("Apples");
+    expect(pricesCard).not.toHaveTextContent("Pasta");
+    fireEvent.click(pricesCard);
+    expect(onExpand).toHaveBeenCalledWith("prices");
 
-    fireEvent.click(screen.getByRole("button", { name: /transactions/i }));
+    fireEvent.click(preview("Transactions"));
     expect(onExpand).toHaveBeenCalledWith("transactions");
 
-    fireEvent.click(screen.getByRole("button", { name: /add expense/i }));
+    fireEvent.click(screen.getByLabelText("Add expense"));
     expect(onAdd).toHaveBeenCalledOnce();
   });
+
+  it("keeps server impact order and never pads the preview with price history", () => {
+    const insights = [
+      { kind: "review", title: "Review", detail: "Pending", tone: "attention" },
+      { kind: "price", title: "Rice", detail: "About CAD 9.00 less at this quantity than last time.", tone: "positive" },
+      { kind: "price", title: "Tea", detail: "About CAD 5.00 more at this quantity than last time.", tone: "negative" },
+    ];
+    const props = { displayName: "Test", onExpand: vi.fn(), onAdd: vi.fn() };
+    const { rerender } = render(<InlineLauncher {...props} surface="overview" dashboardStatus="ready"
+      dashboard={{ ...demoDashboard, insights }} />);
+    expect(preview("Price Watch")).toHaveTextContent(/Rice.*9.00 less.*Tea.*5.00 more/);
+    rerender(<InlineLauncher {...props} surface="overview" dashboardStatus="ready"
+      dashboard={{ ...demoDashboard, insights: [] }} />);
+    expect(preview("Price Watch")).toHaveTextContent("No price headlines");
+    expect(preview("Price Watch")).not.toHaveTextContent("Apples");
+  });
+
+  it.each([[0, 12, true], [0, 0, false], [2, 12, false]] as const)(
+    "distinguishes zero from missing with %i records and %i unknown days", (count, unknown, missing) => {
+      const comparison = {
+        current_count: count, previous_count: 1, current_amount: 0, previous_amount: 20,
+        current_unknown_days: unknown, previous_unknown_days: 0, reasons: [], label: "Recorded",
+      };
+      const totals = demoDashboard.totals.map((total) => ({ ...total, current_amount: 0, comparison }));
+      render(<InlineLauncher dashboard={{ ...demoDashboard, totals, categories: [] }} surface="overview"
+        displayName="Test" dashboardStatus="ready" onExpand={vi.fn()} onAdd={vi.fn()} />);
+      const card = preview("Overview");
+      if (missing) {
+        expect(card).toHaveTextContent("No records");
+        expect(card).not.toHaveTextContent("0.00");
+        expect(card).not.toHaveTextContent("Avg/day");
+      } else {
+        expect(card).toHaveTextContent("Avg/day");
+        expect(card).toHaveTextContent("$0.00");
+      }
+    },
+  );
 
   it("shows a reassuring note instead of forced content when a month is just getting started", () => {
     const sparseDashboard = {

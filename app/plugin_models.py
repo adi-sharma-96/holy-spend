@@ -250,6 +250,7 @@ class CoverageDeclaration(CoverageInput):
 
 
 class SpendingComparison(BaseModel):
+    recorded_delta_percent: Decimal | None = None
     currency: str
     current_amount: Decimal
     previous_amount: Decimal
@@ -864,6 +865,7 @@ class NutritionSignal(BaseModel):
 
 
 class ProteinCostLine(BaseModel):
+    confidence: Literal["verified", "estimated", "insufficient"] | None = None
     item_id: UUID
     transaction_id: UUID
     purchase_date: date
@@ -887,6 +889,7 @@ class ProteinCostLine(BaseModel):
 
 
 class ProteinCostGroup(BaseModel):
+    confidence: Literal["verified", "estimated"] | None = None
     match_type: Literal["exact", "generic"]
     eligible_count: int
     eligible_spend: Decimal

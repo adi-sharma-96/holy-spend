@@ -37,7 +37,8 @@ from app.plugin_models import (
     SpendTrendPoint,
 )
 from app.price_watch import TRACKABLE_PREFIXES, canonical_price_watch_identity
-from app.product_evidence import decide_comparison, readiness_reasons
+from app.product_evidence import ItemEvidence, decide_comparison, readiness_reasons
+from app.purchase_quantity import purchase_measurement
 from app.repeat_products import check_aliases, match_repeats
 from app.spending import SPENDING_REVIEW_JOIN, SpendingRepository, compare_spending, coverage_for_dates
 
@@ -144,6 +145,44 @@ def _quantity_label(row: Any) -> str | None:
     if quantity and unit and str(unit).lower() not in {"each", "ea", "item", "unit"}:
         return f"{display(quantity)} {unit}"
     return None
+
+
+HEADLINE_FLOORS = {"CAD": Decimal(5)}
+
+
+def _headline_purchase(row: dict[str, Any]) -> tuple[Decimal, Decimal] | None:
+    """Return pre-tax net cost and trusted quantity, independent of printed price history."""
+    if row.get("normalized_price_is_estimated") or row.get("unallocated_discount"):
+        return None
+    quantity, unit, error = purchase_measurement(row, ItemEvidence.model_validate(row.get("field_provenance") or {}))
+    if error or not quantity or unit != row["normalized_unit"]:
+        return None
+    if row.get("line_subtotal_amount") is not None:
+        paid = _decimal(row["line_subtotal_amount"]) - _decimal(row.get("line_discount_amount"))
+    elif row.get("line_total_amount") is not None:
+        # The recorded total already includes allocated discounts.
+        paid = (_decimal(row["line_total_amount"]) - _decimal(row.get("line_tax_amount"))
+                - _decimal(row.get("line_fee_amount")))
+    else:
+        return None
+    return (paid, quantity) if paid.is_finite() and paid >= 0 else None
+
+
+def _headline_impact(row: dict[str, Any], previous: dict[str, Any]) -> Decimal | None:
+    floor = HEADLINE_FLOORS.get(row["currency"])
+    if floor is None:
+        return None
+    latest = _headline_purchase(row)
+    prior = _headline_purchase(previous)
+    if not latest or not prior:
+        return None
+    paid, quantity = latest
+    previous_paid, previous_quantity = prior
+    # Scale the previous net cost before division. Avoid rounding either unit rate.
+    impact = paid - previous_paid * quantity / previous_quantity
+    # Each receipt total can carry half a cent of rounding, even with a printed rate.
+    noise = Decimal("0.005") * (1 + quantity / previous_quantity)
+    return impact if abs(impact) >= floor and abs(impact) > noise else None
 
 
 def _rounding_margin(row: dict[str, Any]) -> Decimal:
@@ -623,8 +662,9 @@ class DashboardRepository:
         ).fetchall()
         recent = [TransactionSummary.model_validate(row) for row in recent_rows]
 
-        price_changes = self._price_changes(window, request.price_change_limit)
-        insights = self._insights(totals, categories, price_changes, needs_review_count)
+        headlines: list[tuple[Decimal, PriceChange]] = []
+        price_changes = self._price_changes(window, request.price_change_limit, headlines)
+        insights = self._insights(totals, categories, headlines, needs_review_count)
         return ExpenseDashboard(
             display_name=profile["display_name"] if profile else None,
             default_currency=default_currency,
@@ -633,7 +673,7 @@ class DashboardRepository:
             categories=categories,
             spend_trend=spend_trend,
             daily_spend=daily_spend,
-            insights=insights[:3],
+            insights=insights,
             recent_transactions=recent,
             needs_review_count=needs_review_count,
             price_changes=price_changes,
@@ -736,7 +776,9 @@ class DashboardRepository:
             )
         return MerchantBreakdownResponse(window=window, currency=request.currency, merchants=merchants)
 
-    def _price_changes(self, window: DashboardWindow, limit: int) -> list[PriceChange]:
+    def _price_changes(
+        self, window: DashboardWindow, limit: int, headlines: list[tuple[Decimal, PriceChange]] | None = None,
+    ) -> list[PriceChange]:
         if limit == 0:
             return []
         # normalized_price_is_estimated rows came from the bare "each" fallback with no
@@ -755,7 +797,18 @@ class DashboardRepository:
                    i.updated_at, i.id, i.product_identity_key, i.product_type_key,
                    i.field_provenance, i.classification_review_status, i.normalized_price_is_estimated,
                    i.unit_price_amount, i.unit_price_basis_value,
-                   i.line_total_amount,
+                   i.line_total_amount, i.line_subtotal_amount, i.line_discount_amount,
+                   i.line_tax_amount, i.line_fee_amount,
+                   (coalesce(t.discount_amount, 0) > 0 and t.discount_amount > (
+                       select coalesce(sum(d.line_discount_amount), 0) from transaction_items d
+                       where d.user_id = t.user_id and d.transaction_id = t.id
+                   )) or exists (
+                       select 1 from transaction_adjustments a
+                       where a.user_id = t.user_id and a.transaction_id = t.id and a.affects_total
+                         and a.type in ('discount', 'coupon') and (a.item_id is null or a.item_id = i.id)
+                       group by a.item_id
+                       having a.item_id is null or sum(abs(a.amount)) > coalesce(i.line_discount_amount, 0)
+                   ) as unallocated_discount,
                    exists(select 1 from transaction_adjustments a
                           where a.item_id = i.id and a.type = 'refund') as has_refund
             from transaction_items i
@@ -850,6 +903,10 @@ class DashboardRepository:
                     ],
                 )
             )
+            if headlines is not None and previous_row is not None:
+                impact = _headline_impact(current_row, previous_row)
+                if impact is not None:
+                    headlines.append((impact, changes[-1]))
         changes.sort(
             key=lambda change: (
                 change.previous_price is not None,
@@ -1055,7 +1112,7 @@ class DashboardRepository:
     def _insights(
         totals: list[CurrencySpend],
         categories: list[CategorySpend],
-        price_changes: list[PriceChange],
+        headlines: list[tuple[Decimal, PriceChange]],
         needs_review_count: int,
     ) -> list[DashboardInsight]:
         insights: list[DashboardInsight] = []
@@ -1068,30 +1125,17 @@ class DashboardRepository:
                     tone="attention",
                 )
             )
-        comparable_changes = [
-            change for change in price_changes if change.delta_percent
-        ]
-        if comparable_changes:
-            change = comparable_changes[0]
-            delta_amount = change.delta_amount
-            assert delta_amount is not None
-            direction = "up" if delta_amount > 0 else "down"
-            percent = (
-                f"{abs(change.delta_percent):.1f}%"
-                if change.delta_percent is not None
-                else "from its previous price"
-            )
-            insights.append(
-                DashboardInsight(
-                    kind="price",
-                    title=f"{change.label} was {direction} {percent}",
-                    detail=(
-                        f"{change.currency} {change.current_price:.2f}/{change.normalized_unit} "
-                        f"at {change.current_merchant or 'the latest store'} on {change.current_date}."
-                    ),
-                    tone="negative" if delta_amount > 0 else "positive",
-                )
-            )
+        ranked = sorted(headlines, key=lambda pair: (
+            -abs(pair[0]), pair[1].currency, pair[1].identity_key, pair[1].normalized_unit,
+        ))
+        for impact, change in ranked[:3]:
+            amount = abs(impact).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            direction = "more" if impact > 0 else "less"
+            insights.append(DashboardInsight(
+                kind="price", title=change.label,
+                detail=f"About {change.currency} {amount} {direction} at this quantity than last time.",
+                tone="negative" if impact > 0 else "positive",
+            ))
         if categories:
             category = max(categories, key=lambda candidate: candidate.current_amount)
             insights.append(
@@ -1105,20 +1149,34 @@ class DashboardRepository:
             )
         if len(insights) < 3 and totals:
             total = max(totals, key=lambda candidate: abs(candidate.current_amount))
-            if total.delta_percent is None:
-                detail = total.comparison.label if total.comparison else "Tracking coverage is unavailable."
+            comparison = total.comparison
+            title = f"{total.currency} {total.current_amount:.2f} this period"
+            if comparison and not comparison.current_count and comparison.current_unknown_days:
+                title = f"No {total.currency} records this period"
+            if total.delta_percent is None and comparison:
+                dates = comparison.window
+                if comparison.recorded_delta_percent is not None:
+                    detail = f"{comparison.recorded_delta_percent:+.1f}% recorded · tracking incomplete."
+                elif comparison.previous_count:
+                    detail = f"Previous recorded amount · {total.currency} {total.previous_amount:.2f}"
+                else:
+                    detail = f"Recorded from {dates.current_start} to {dates.current_end}."
+            elif total.delta_percent is None:
+                detail = "Tracking coverage is unavailable."
+            elif total.delta_percent == 0:
+                detail = "Unchanged from the previous period."
             else:
                 direction = "more" if total.delta_amount > 0 else "less"
                 detail = f"{abs(total.delta_percent):.1f}% {direction} than the previous period."
             insights.append(
                 DashboardInsight(
                     kind="period",
-                    title=f"{total.currency} {total.current_amount:.2f} this period",
+                    title=title,
                     detail=detail,
                     tone="neutral" if total.delta_percent is None else "attention",
                 )
             )
-        return insights
+        return insights[:3]
 
     def get_item_price_history(self, request: ItemPriceHistoryRequest) -> ItemPriceHistory:
         identity_type, identity_value = request.identity_key.split(":", 1)

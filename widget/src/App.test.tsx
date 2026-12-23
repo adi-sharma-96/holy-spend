@@ -148,7 +148,8 @@ describe("single-resource app lifecycle", () => {
       return defaultTool(name);
     });
     render(<App />);
-    await screen.findByRole("button", { name: /2 to review/i });
+    const review = await screen.findByText("to review", { selector: "button" });
+    expect(review).toHaveAccessibleName("2 to review");
     expect(mocks.callTool).toHaveBeenCalledWith("get_expense_dashboard", {
       request: expect.objectContaining({ price_change_limit: 30 }),
     });

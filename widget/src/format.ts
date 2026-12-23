@@ -1,4 +1,4 @@
-import type { ExpenseItem } from "./types";
+import type { ExpenseItem, SpendingComparison, SpendTrendPoint } from "./types";
 
 function browserLocale(locale: string): string {
   return locale.replace("_", "-");
@@ -13,14 +13,13 @@ export function money(
   amount: string | number | null | undefined,
   currency: string,
   locale = document.documentElement.lang || "en-CA",
-  maximumFractionDigits = 2,
 ): string {
   const value = Number(amount || 0);
   try {
     return new Intl.NumberFormat(browserLocale(locale), {
       style: "currency",
       currency,
-      maximumFractionDigits,
+      maximumFractionDigits: 2,
     }).format(value);
   } catch {
     return `${currency} ${value.toFixed(2)}`;
@@ -28,7 +27,10 @@ export function money(
 }
 
 export function unitPrice(amount: string | number | null | undefined, currency: string) {
-  return money(amount, currency, undefined, 6);
+  if (amount == null || String(amount).trim() === "" || !Number.isFinite(Number(amount))) return "—";
+  const value = Number(amount);
+  if (value > 0 && value < 0.01) return `<${money(0.01, currency)}`;
+  return money(value, currency);
 }
 
 export function compactDate(
@@ -69,6 +71,11 @@ export function fullDate(
 export function percent(value: string | number | null | undefined): string | undefined {
   if (value === null || value === undefined) return undefined;
   return `${Math.abs(Number(value)).toFixed(1)}%`;
+}
+
+export function recordedChange(value: string | number): string {
+  const change = Number(value);
+  return `${change > 0 ? "+" : ""}${change.toFixed(1)}%`;
 }
 
 export function decimal(value: string | number | null | undefined): string {
@@ -132,10 +139,10 @@ export function unitPriceLabel(item: ExpenseItem, currency: string): string {
         : item.unit
           ? ` / ${item.unit}`
           : "";
-    return `${money(item.unit_price_amount, currency)}${basis}`;
+    return `${unitPrice(item.unit_price_amount, currency)}${basis}`;
   }
-  if (item.normalized_unit_price_amount && item.normalized_unit) {
-    return `${money(item.normalized_unit_price_amount, currency)} / ${item.normalized_unit}`;
+  if (item.normalized_unit_price_amount != null && item.normalized_unit) {
+    return `${unitPrice(item.normalized_unit_price_amount, currency)} / ${item.normalized_unit}`;
   }
   return "—";
 }
@@ -145,4 +152,15 @@ export function identityKey(item: ExpenseItem): string | undefined {
   if (item.concept_id) return `concept:${item.concept_id}`;
   if (item.normalized_name) return `name:${item.normalized_name}`;
   return undefined;
+}
+
+export function missingSpend(comparison?: SpendingComparison | null): boolean {
+  return comparison?.current_count === 0 &&
+    (comparison.current_unknown_days > 0 || comparison.reasons.includes("unreviewed_spend"));
+}
+
+export function recordedMonth(point: SpendTrendPoint): string {
+  return point.transaction_count === 0 && point.unknown_days
+    ? "No records"
+    : money(point.amount, point.currency);
 }

@@ -161,7 +161,9 @@ def test_spending_windows_wallet_exclusions_and_audited_classifications(ledger: 
         assert cad.current_amount == Decimal(1004) and cad.previous_amount == Decimal(2)
         assert cad.delta_percent is None
         assert cad.comparison and cad.comparison.reasons == ["coverage_unknown"]
+        assert cad.comparison.recorded_delta_percent == Decimal("50100.0")
         assert usd.current_amount == Decimal(8) and usd.delta_percent is None
+        assert usd.comparison and usd.comparison.recorded_delta_percent is None
 
         repo = SpendingRepository(conn, owner)
         repo.declare(CoverageInput(
@@ -541,7 +543,17 @@ def test_real_https_mcp_browser_embedded_and_logout(
 
             page.get_by_role("button", name="Open tracker", exact=True).click()
             page.get_by_role("tab", name="Overview").wait_for()
-            assert page.get_by_text("Tracking coverage is incomplete or undeclared.", exact=False).count() > 0
+            page.get_by_text("Recorded spend · tracking incomplete", exact=False).first.wait_for()
+            breakdown = page.get_by_text("Spending breakdown and coverage", exact=True)
+            breakdown.press("Enter")
+            for theme in ("light", "dark"):
+                page.emulate_media(color_scheme=theme)
+                for width in (320, 375, 430, 1280):
+                    page.set_viewport_size({"width": width, "height": 812})
+                    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                    if os.getenv("SAVE_SYNTHETIC_UI"):
+                        page.screenshot(path=f"output/b-overview-{theme}-{width}.png", full_page=True)
+            breakdown.press("Space")
             page.get_by_role("button", name="Included transactions").click()
             page.get_by_text("Recurrence unknown", exact=False).wait_for()
             page.get_by_role("button", name="Close", exact=True).click()
@@ -556,8 +568,17 @@ def test_real_https_mcp_browser_embedded_and_logout(
             page.set_viewport_size({"width": 375, "height": 812})
             page.get_by_role("tab", name="Nutrition", exact=False).click()
             # The browser can format Canadian dollars as CA$ or $.
-            protein = page.locator("p.data-footnote").filter(has_text="Protein ·")
+            protein = page.locator("details.data-footnote").filter(has_text="Protein ·")
             protein.filter(has_text="$6.00 per 100 g").wait_for()
+            protein.locator("summary").press("Enter")
+            protein.get_by_text("Exact labels", exact=False).wait_for()
+            for theme in ("light", "dark"):
+                page.emulate_media(color_scheme=theme)
+                for width in (320, 375, 430, 1280):
+                    page.set_viewport_size({"width": width, "height": 812})
+                    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                    if os.getenv("SAVE_SYNTHETIC_UI"):
+                        page.screenshot(path=f"output/b-protein-{theme}-{width}.png", full_page=True)
             assert page.get_by_text("Purchase evidence and exclusions").count() == 0
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             assert page.evaluate("document.cookie") == ""

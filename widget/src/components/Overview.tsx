@@ -6,7 +6,7 @@ import {
   type CalendarDay,
 } from "../calendar";
 import { categoryIcon } from "../category-icons";
-import { compactDate, fullDate, money, percent, unitPrice } from "../format";
+import { compactDate, fullDate, missingSpend, money, percent, recordedChange, recordedMonth, unitPrice } from "../format";
 import { Icon, type IconName } from "../icons";
 import { ReceiptBatchPanel } from "./ReceiptBatchPanel";
 import type {
@@ -122,7 +122,7 @@ function SpendTrend({
           <h3>Recorded monthly spending</h3>
           {latest?.period_end && <small>Current month through {compactDate(latest.period_end)}</small>}
           {latest && (
-            <strong className="trend-latest">{money(latest.amount, latest.currency)}</strong>
+            <strong className="trend-latest">{recordedMonth(latest)}</strong>
           )}
         </div>
         <div className="trend-currencies" aria-label="Trend currency">
@@ -146,14 +146,14 @@ function SpendTrend({
               key={`${point.currency}-${point.period_start}`}
               title={[
                 point.period_end ? `${compactDate(point.period_start)}–${compactDate(point.period_end)}` : point.label,
-                money(point.amount, point.currency),
+                recordedMonth(point),
                 point.unknown_days ? `${point.unknown_days} days with unknown coverage` : "",
               ].filter(Boolean).join(" · ")}
             >
-              <span className="trend-value">{money(point.amount, point.currency)}</span>
+              <span className="trend-value">{recordedMonth(point)}</span>
               <span className="trend-bar-track">
                 <span
-                  style={{ height: `${Math.max(8, (Number(point.amount) / maximum) * 100)}%` }}
+                  style={{ height: `${Math.max(0, (Number(point.amount) / maximum) * 100)}%` }}
                 />
               </span>
               <small>
@@ -200,6 +200,11 @@ function SpendCalendar({
     () => buildCalendarMonth(view.year, view.month, dashboard.daily_spend, currency),
     [view, dashboard.daily_spend, currency],
   );
+  const monthCovered = dashboard.spend_trend.some((point) => {
+    const start = parseIsoDate(point.period_start);
+    return point.currency === currency && start.year === view.year && start.month === view.month &&
+      point.unknown_days === 0;
+  });
   const atCurrentMonth = view.year === windowEnd.year && view.month === windowEnd.month;
   const monthsBack =
     windowEnd.year * 12 + windowEnd.month - (view.year * 12 + view.month);
@@ -267,7 +272,7 @@ function SpendCalendar({
               </button>
             ))}
           </div>
-          <strong className="calendar-total">{money(calendar.total, currency)}</strong>
+          <strong className="calendar-total">{calendar.count || monthCovered ? money(calendar.total, currency) : "No records"}</strong>
         </div>
       </div>
 
@@ -318,7 +323,7 @@ function SpendCalendar({
               </span>
             )}
             <strong className="calendar-day-total">
-              {money(selectedDay.amount, currency)}
+              {selectedDay.count || monthCovered ? money(selectedDay.amount, currency) : "No records"}
             </strong>
           </div>
           {selectedDay.count === 0 ? (
@@ -378,8 +383,10 @@ function SpendComparisonNote({ comparison, currency }: {
   if (!comparison) return null;
   return (
     <small className="spending-comparison-note">
-      Previous {money(comparison.previous_amount, currency)}
-      {comparison.delta_percent == null ? ` · ${comparison.label}` : ""}
+      {comparison.previous_count ? <>Previous {money(comparison.previous_amount, currency)}</> : "No previous records"}
+      {comparison.recorded_delta_percent != null && <> · {recordedChange(comparison.recorded_delta_percent)} recorded</>}
+      {comparison.reasons.includes("zero_baseline") && " · Zero baseline"}
+      {comparison.reasons.includes("unreviewed_spend") && " · Review pending"}
     </small>
   );
 }
@@ -847,6 +854,7 @@ function MerchantBreakdownPanel({
               {merchant.visit_count} visit{merchant.visit_count === 1 ? "" : "s"} · avg{" "}
               {money(merchant.average_amount, merchant.currency)}
             </small>
+            <SpendComparisonNote comparison={merchant.comparison} currency={merchant.currency} />
           </span>
           <span className="category-meta">
             <span className="category-meta-text">
@@ -1208,7 +1216,9 @@ export function Overview({
             {activeTotal ? (
               <>
                 <strong className="hero-amount">
-                  <DisplayAmount value={money(activeTotal.current_amount, activeTotal.currency)} />
+                  {missingSpend(activeTotal.comparison)
+                    ? "No records"
+                    : <DisplayAmount value={money(activeTotal.current_amount, activeTotal.currency)} />}
                 </strong>
                 <div className="hero-meta">
                   {activeTotal.delta_percent != null && (
@@ -1223,6 +1233,14 @@ export function Overview({
                     </button>
                   )}
                 </div>
+                {activeTotal.comparison && (
+                  <small className="spending-comparison-note">
+                    Recorded spend{activeTotal.comparison.reasons.includes("coverage_unknown") && " · tracking incomplete"}
+                    {activeTotal.comparison.recorded_delta_percent != null && <> · {recordedChange(activeTotal.comparison.recorded_delta_percent)} recorded</>}
+                    {activeTotal.comparison.reasons.includes("zero_baseline") && " · Zero baseline"}
+                    {activeTotal.comparison.reasons.includes("missing_baseline") && " · No previous records"}
+                  </small>
+                )}
                 {onInspectSpending && (
                   <button type="button" className="text-button" onClick={() => onInspectSpending(activeTotal.currency)}>
                     Included transactions
@@ -1410,10 +1428,15 @@ export function Overview({
           {activeTotal && (activeTotal.comparison || activeTotal.buckets?.length || activeTotal.ordinary_comparison) ? (
             <details className="tracker-details">
               <summary>Spending breakdown and coverage</summary>
+              <small className="spending-comparison-note">
+                {dashboard.window.current_start} – {dashboard.window.current_end}<br />
+                vs {dashboard.window.previous_start} – {dashboard.window.previous_end}
+                {activeTotal.comparison?.reasons.includes("unequal_windows") && " · Different day counts"}
+              </small>
               <SpendComparisonNote comparison={activeTotal.comparison} currency={activeTotal.currency} />
-              {Boolean(activeTotal.buckets?.length) && (
+              {activeTotal.buckets?.some((bucket) => Number(bucket.current_amount) !== 0) && (
                 <dl className="spending-buckets">
-                  {activeTotal.buckets?.map((bucket) => (
+                  {activeTotal.buckets?.filter((bucket) => Number(bucket.current_amount) !== 0).map((bucket) => (
                     <div key={bucket.classification}>
                       <dt>{bucket.classification}</dt>
                       <dd>{money(bucket.current_amount, activeTotal.currency)}</dd>
@@ -1421,9 +1444,11 @@ export function Overview({
                   ))}
                 </dl>
               )}
-              {activeTotal.ordinary_comparison && (
+              {activeTotal.ordinary_comparison && (activeTotal.ordinary_comparison.current_count > 0 || activeTotal.ordinary_comparison.previous_count > 0) && (
                 <div className="ordinary-comparison">
-                  <strong>Ordinary spending</strong>{" "}
+                  <strong>Ordinary spending · {missingSpend(activeTotal.ordinary_comparison)
+                    ? "No records"
+                    : money(activeTotal.ordinary_comparison.current_amount, activeTotal.currency)}</strong>{" "}
                   {activeTotal.ordinary_comparison.delta_percent != null && (
                     <Delta value={activeTotal.ordinary_comparison.delta_percent} suffix={previousWindowLabel(dashboard.window)} />
                   )}

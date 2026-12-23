@@ -313,7 +313,9 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
             "For inbox imports, check_emails_processed before claiming each new message with "
             "claim_email_for_processing. Record outcomes with record_email_processed. "
             "Use get_nutrition_summary for reports and get_nutrition_queue for enrichment. "
-            "Use open_expense_tracker for tracker requests, default overview. Keep currencies separate."
+            "Use open_expense_tracker for tracker requests, default overview. Keep currencies separate. "
+            "Display unit prices to two decimals, using <0.01 for positive sub-cent rates. "
+            "Keep full precision for calculations and receipt inputs."
         ),
         streamable_http_path="/mcp",
         stateless_http=True,

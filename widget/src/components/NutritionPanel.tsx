@@ -95,12 +95,25 @@ function GradeTile({
 
 function ProteinCost({ summary, currency }: { summary: ProteinCostSummary; currency: string }) {
   const available = summary.groups.filter((group) => group.cost_per_100g != null);
-  const group = available.find((item) => item.match_type === "exact") ?? available[0];
-  if (!group || group.cost_per_100g == null) return null;
+  if (!available.length) return null;
   return (
-    <p className="data-footnote">
-      Protein · {money(group.cost_per_100g, currency)} per 100 g · {group.match_type === "exact" ? "exact matches" : "estimate"}
-    </p>
+    <details className="data-footnote">
+      <summary>
+        {available.map((group, index) => (
+          <span key={group.match_type}>
+            {index > 0 && <br />}
+            Protein · {group.match_type === "generic" ? "≈ " : ""}
+            {money(group.cost_per_100g!, currency)} per 100 g · {group.match_type === "exact" ? "Verified" : "Estimated"}
+          </span>
+        ))}
+      </summary>
+      {available.map((group) => (
+        <div key={group.match_type}>
+          {group.match_type === "exact" ? "Exact labels" : "Generic nutrition"} · {group.eligible_count} of {summary.total_count} lines · {money(group.eligible_spend, currency)}
+        </div>
+      ))}
+      {summary.excluded_count > 0 && <div>Excluded · {summary.excluded_count} lines · {money(summary.excluded_spend, currency)}</div>}
+    </details>
   );
 }
 

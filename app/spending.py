@@ -18,6 +18,7 @@ from app.plugin_models import (
 COMPARISON_LABELS = {
     "coverage_unknown": "Tracking coverage is incomplete or undeclared.",
     "unequal_windows": "The calendar windows have different numbers of days.",
+    "missing_current": "No current transactions recorded.",
     "missing_baseline": "No eligible transactions were recorded in the comparison window.",
     "zero_baseline": "The comparison window has zero net spend.",
     "negative_baseline": "The comparison window has negative net spend.",
@@ -60,6 +61,8 @@ def compare_spending(
         reasons.append("coverage_unknown")
     if window.current_end - window.current_start != window.previous_end - window.previous_start:
         reasons.append("unequal_windows")
+    if current_count == 0:
+        reasons.append("missing_current")
     if previous_count == 0:
         reasons.append("missing_baseline")
     elif previous == 0:
@@ -69,7 +72,9 @@ def compare_spending(
     if unreviewed:
         reasons.append("unreviewed_spend")
     percent = None
-    if not reasons:
+    # Any explicit gap vetoes even a recorded-only comparison. Undeclared
+    # days alone allow a qualified change when both windows have observations.
+    if not reasons or (reasons == ["coverage_unknown"] and "gap" not in current_basis + previous_basis):
         percent = ((current - previous) / previous * 100).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
     return SpendingComparison(
         currency=currency,
@@ -84,7 +89,8 @@ def compare_spending(
         previous_basis=previous_basis,
         reasons=reasons,
         label=" ".join(COMPARISON_LABELS[reason] for reason in reasons) if reasons else "Owner-declared coverage.",
-        delta_percent=percent,
+        delta_percent=percent if not reasons else None,
+        recorded_delta_percent=percent if reasons else None,
     )
 
 

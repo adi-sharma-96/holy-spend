@@ -421,8 +421,9 @@ def test_deal_is_last_drop_and_not_a_historical_low() -> None:
     rise, = repo._price_changes(window, 10)
     assert rise.savings_amount == rise.savings_percent == 0
     rows[1]["price"] = rows[0]["price"]
-    steady, = repo._price_changes(window, 10)
-    assert not repo._insights([], [], [steady], 0)
+    headlines: list[tuple[Decimal, Any]] = []
+    repo._price_changes(window, 10, headlines)
+    assert not repo._insights([], [], headlines, 0)
     rows[1]["price"] = Decimal("0.999")
     rounding, = repo._price_changes(window, 10)
     assert rounding.savings_amount == rounding.delta_percent == 0
@@ -1119,3 +1120,77 @@ def test_personal_basket_excludes_estimated_unit_prices_from_the_query() -> None
 
     sql, _ = next(call for call in conn.calls if "dashboard:personal-basket" in call[0])
     assert "i.normalized_price_is_estimated" in sql
+
+
+def test_headlines_rank_before_paging_without_changing_price_history() -> None:
+    rows = [
+        dict(_basket_row(name, "food_dining.groceries.produce.fruit.apples_pears", "kg", price, price,
+                         date(2026, 7, day)), measured_unit="kg")
+        for name, prices in [("gala apples", ["20", "26"]), ("fuji apples", ["0.1", "0.4"]),
+                             ("pink apples", ["25", "20"]), ("red apples", ["30", "35"]),
+                             ("green apples", ["30", "35"]), ("yellow apples", ["30", "34.999"])]
+        for day, price in enumerate(prices, 1)
+    ]
+    repo = DashboardRepository(FakeBasketConn(rows), USER_ID)
+    window = dashboard_window(DashboardPeriod.MONTH, date(2026, 7, 12))
+    headlines: list[tuple[Decimal, Any]] = []
+    page = repo._price_changes(window, 1, headlines)
+    assert page == repo._price_changes(window, 100)[:1]
+    assert page[0].delta_percent == 300
+    assert len(headlines) == 4
+    dashboard = DashboardRepository(FakeDashboardConn(), USER_ID, today=lambda: date(2026, 7, 27))
+    response = dashboard.get_dashboard(ExpenseDashboardRequest())
+    mixed = repo._insights(response.totals, response.categories, headlines, 1)
+    assert [item.kind for item in mixed] == ["review", "price", "price"]
+    insights = repo._insights([], [], headlines, 0)
+    assert [item.title for item in insights] == ["Gala Apples", "Green Apples", "Pink Apples"]
+    assert "6.00 more" in insights[0].detail and "5.00 less" in insights[2].detail
+
+
+def test_headline_requires_real_quantity_in_price_unit() -> None:
+    from app.dashboard import _headline_impact
+
+    evidence = {key: {"source": "observed_receipt"} for key in ("quantity", "package_count", "package_size")}
+    row: dict[str, Any] = dict(currency="CAD", normalized_unit="kg", quantity=2, unit="each",
+                               package_value=340, package_unit="g", field_provenance=evidence)
+    row["line_total_amount"] = Decimal("6.80")
+    assert _headline_impact(row, dict(row, line_total_amount=Decimal("13.60"))) == Decimal("-6.8")
+    liquid = dict(row, package_unit="ml", normalized_unit="L")
+    assert _headline_impact(liquid, dict(liquid, line_total_amount=0)) == Decimal("6.8")
+    count = dict(row, package_value=None, normalized_unit="each", line_total_amount=10)
+    assert _headline_impact(count, dict(count, line_total_amount=5)) == 5
+    assert _headline_impact(count, dict(count, line_total_amount=Decimal("5.0001"))) is None
+    assert _headline_impact(dict(count, quantity=2000, line_total_amount=2006),
+                            dict(count, quantity=1, line_total_amount=1)) is None
+    invalid: dict[str, Any]
+    for invalid in (dict(row, currency="USD"), dict(row, quantity=0), dict(row, normalized_unit="L"),
+                    dict(row, quantity=None, unit_price_basis_value=1), dict(row, normalized_price_is_estimated=True),
+                    dict(row, field_provenance={}), dict(row, quantity=-1), dict(row, unallocated_discount=True)):
+        assert _headline_impact(invalid, dict(row, line_total_amount=100)) is None
+
+
+def test_headlines_compare_net_costs_without_changing_printed_price_history() -> None:
+    rows = [
+        dict(_basket_row("gala apples", "food_dining.groceries.produce.fruit.apples_pears",
+                         "kg", printed, paid, date(2026, 7, day)),
+             measured_unit="kg", unit_price_amount=Decimal(printed), unit_price_basis_value=Decimal(1),
+             line_subtotal_amount=Decimal(printed), line_discount_amount=Decimal(printed) - Decimal(paid))
+        for day, printed, paid in [(1, "10", "10"), (2, "16", "8")]
+    ]
+    repo = DashboardRepository(FakeBasketConn(rows), USER_ID)
+    window = dashboard_window(DashboardPeriod.MONTH, date(2026, 7, 12))
+    headlines: list[tuple[Decimal, Any]] = []
+    change, = repo._price_changes(window, 1, headlines)
+    assert change.current_price == 16 and change.delta_amount == 6
+    assert change.recent_prices == [10, 16] and change.savings_amount == 0
+    assert not headlines  # Paid 2 less, below the floor, never 6 more.
+
+    # Same printed price, different quantities, discounts on both purchases.
+    rows[0].update(price=Decimal(16), unit_price_amount=Decimal(16), line_subtotal_amount=Decimal(32),
+                   line_discount_amount=Decimal(6), line_total_amount=Decimal(26), measured_value=Decimal(2))
+    rows[1].update(line_subtotal_amount=None, line_total_amount=Decimal(10),
+                   line_tax_amount=Decimal(1), line_fee_amount=Decimal(1))
+    steady, = repo._price_changes(window, 1, headlines)
+    assert steady.delta_amount == 0 and steady.savings_amount == 0
+    assert headlines == [(Decimal(-5), steady)]  # 8 per kg vs 13, discount already included in total.
+    assert "5.00 less" in repo._insights([], [], headlines, 0)[0].detail

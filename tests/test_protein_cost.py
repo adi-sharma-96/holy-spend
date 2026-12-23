@@ -82,3 +82,24 @@ def test_reported_exclusions_are_never_priced(
     assert summary.excluded_spend == line.price_amount
     assert summary.reasons == {reason: 1}
     assert all(group.cost_per_100g is None for group in summary.groups)
+
+
+def test_normalized_only_multipack_uses_full_population_and_traceable_mass() -> None:
+    facts = dict(label(), protein_label=None, matched_product_name="Beans", nutriments={"protein_100g": 10})
+    row = purchase(measured_value=None, quantity=Decimal(2), unit="each", package_value=Decimal(500),
+                   package_unit="g", price_amount=Decimal(8))
+    line = protein_cost_line(row, facts)
+    assert line.confidence == "estimated"
+    assert line.protein_label is None and line.purchased_protein_g == 100
+    assert line.cost_per_100g == 8
+    result = summarize_protein_cost([line], 25)
+    assert not result.lines and result.groups[0].cost_per_100g is None
+    assert result.groups[1].eligible_count == 1 and result.groups[1].eligible_spend == 8
+    assert protein_cost_line(dict(row, measured_value=1000), facts).purchased_protein_g == 100
+    assert protein_cost_line(dict(row, measured_value=500), facts).exclusion_reason == "conflicting_measurements"
+    assert protein_cost_line(dict(row, package_unit="mL"), facts).exclusion_reason == "density_required"
+    for invalid in (dict(facts, source_ref=" "), dict(facts, source=None),
+                    dict(facts, matched_product_name="Sweet beans"), dict(facts, nutriments={"protein_100g": 101}),
+                    dict(facts, protein_label={"basis": "per_serving", "protein_g": 10}),
+                    dict(facts, protein_label=label(product_identity_key="other")["protein_label"])):
+        assert protein_cost_line(row, invalid).cost_per_100g is None

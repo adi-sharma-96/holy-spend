@@ -139,9 +139,19 @@ ID/secret from Step 2.
 
 If your host cannot render the widget, ask it to open the hosted tracker.
 When enabled by the instance owner, the chat returns a short-lived **Open
-tracker** link for read-only access. Spend comparisons use owner-declared
-coverage, and Nutrition separates exact protein-cost matches from generic
-estimates. See [self-hosting](docs/self-hosting.md) for setup.
+tracker** link for read-only access. Spend comparisons use inclusive local dates. Month and year
+compare through the same calendar date, capped at the prior month end or
+February 28. Rolling windows use the preceding equal number of days.
+Verified changes require declared coverage throughout. With undeclared
+days, only the change in recorded amounts is shown. Any declared gap,
+unequal day counts, empty side or nonpositive baseline suppresses both
+percentages. Ordinary comparisons also require completed classification.
+
+Nutrition separates verified labels from source-backed estimates (≈).
+Each tier divides net eligible cost by purchased protein and scales to
+100 g. Price headlines show up to three changes of at least CAD 5 at the
+latest purchased quantity. Other currencies and smaller changes remain
+in history. See [self-hosting](docs/self-hosting.md) for setup.
 
 ## Step 4: Try it
 

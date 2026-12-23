@@ -3831,7 +3831,7 @@ label textarea {
 
 .inline-price-sig {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 9px;
   border-radius: 12px;
@@ -3874,32 +3874,10 @@ label textarea {
 
 .inline-price-copy small {
   display: block;
-  overflow: hidden;
   margin-top: 1px;
-  color: var(--text-faint);
-  font-size: 0.63rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.inline-price-pct {
-  font-size: 0.76rem;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-}
-
-.inline-price-pct.up {
-  color: var(--danger);
-}
-
-.inline-price-pct.down {
-  color: var(--success);
-}
-
-.inline-price-pct.neutral {
-  color: var(--text-faint);
-  font-size: 0.63rem;
-  font-weight: 700;
+  color: var(--text-soft);
+  font-size: 0.68rem;
+  line-height: 1.35;
 }
 
 .inline-rail-dots {
@@ -4614,6 +4592,16 @@ label textarea {
   color: var(--text-faint);
   font-size: 0.62rem;
   line-height: 1.5;
+}
+
+details.data-footnote {
+  color: var(--text-soft);
+  font-size: .75rem;
+}
+
+details.data-footnote summary {
+  cursor: pointer;
+  padding-block: .4rem;
 }
 
 .drawer-grade {

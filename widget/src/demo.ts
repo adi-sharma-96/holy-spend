@@ -395,8 +395,8 @@ export const demoDashboard: ExpenseDashboard = {
     },
     {
       kind: "price",
-      title: "Apples are up 18.1%",
-      detail: "CAD $5.99/kg at Farm Boy.",
+      title: "Coffee beans",
+      detail: "About CAD 6.00 more at this quantity than last time.",
       tone: "negative",
     },
     {
