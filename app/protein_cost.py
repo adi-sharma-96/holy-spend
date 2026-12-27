@@ -5,6 +5,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from app.catalogue import resolve
 from app.normalization import product_text
 from app.plugin_models import ProteinCostGroup, ProteinCostLine, ProteinCostSummary, ProteinLabel
 from app.product_evidence import EvidenceSource, ItemEvidence
@@ -89,7 +90,7 @@ def protein_cost_line(
 
     return ProteinCostLine(
         item_id=row["id"], transaction_id=row["transaction_id"], purchase_date=row["transaction_date"],
-        display_name=row.get("normalized_name") or row["raw_name"], currency=row["currency"],
+        display_name=resolve(row).label, currency=row["currency"],
         price_source=row["source_type"], price_amount=amount, price_basis="net_line_before_tax_and_fees",
         price_basis_source=row["price_basis_source"],
         nutrition_source=lookup.get("source") if lookup else None,

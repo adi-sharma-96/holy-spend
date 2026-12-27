@@ -524,6 +524,9 @@ class TransactionPatch(BaseModel):
 
 
 class TransactionItem(BaseModel):
+    stored_evidence_empty: bool | None = None
+    display_name: str | None = None
+    display_conflicts: tuple[str, ...] = ()
     id: UUID
     raw_name: str | None
     interpreted_name: str | None

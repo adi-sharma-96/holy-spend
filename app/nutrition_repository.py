@@ -7,6 +7,7 @@ from uuid import UUID
 
 from psycopg.types.json import Jsonb
 
+from app.catalogue import resolve
 from app.dashboard import dashboard_window
 from app.nutrition_identity import PRODUCE_TAXONOMY_PREFIX, nutrition_identity_key
 from app.nutrition_score import compute_nutriscore, default_fvl_percent
@@ -383,8 +384,15 @@ class NutritionRepository:
     def _grocery_items(self, currency: str, start: date, end: date) -> list[dict[str, Any]]:
         rows = self.conn.execute(
             """
-            select (array_agg(item.id))[1] as transaction_item_id,
-                   (array_agg(item.normalized_name))[1] as normalized_name,
+            select (array_agg(item.id order by t.transaction_date desc,item.id))[1] as transaction_item_id,
+                   (array_agg(item.raw_name order by t.transaction_date desc,item.id))[1] as raw_name,
+                   (array_agg(item.product_identity_key order by t.transaction_date desc,item.id))[1]
+                       as product_identity_key,
+                   (array_agg(item.field_provenance order by t.transaction_date desc,item.id))[1] as field_provenance,
+                   (array_agg(item.package_value order by t.transaction_date desc,item.id))[1] as package_value,
+                   (array_agg(item.package_unit order by t.transaction_date desc,item.id))[1] as package_unit,
+
+                   (array_agg(item.normalized_name order by t.transaction_date desc,item.id))[1] as normalized_name,
                    (array_agg(item.brand))[1] as brand,
                    sum(item.line_total_amount) as line_total_amount,
                    count(*) as purchase_count,
@@ -434,7 +442,7 @@ class NutritionRepository:
         # raw") - that would show a different name here than Price Watch shows
         # for the identical purchase. matched_product_name still exists in the
         # lookup row and source/source_ref are surfaced separately for provenance.
-        display_name = row["normalized_name"]
+        display_name = resolve(row).label
         return NutritionItem(
             transaction_item_id=row["transaction_item_id"],
             identity_key=identity_key,

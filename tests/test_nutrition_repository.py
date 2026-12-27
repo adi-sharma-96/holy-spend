@@ -496,7 +496,7 @@ def test_get_summary_flattens_matched_item_facts() -> None:
     # display_name is always what the owner bought (normalized_name), never
     # the matched source's own product name ("Kirkland 2% Milk") - that would
     # show a different name here than Price Watch shows for the same purchase.
-    assert item.display_name == "2% Milk"
+    assert item.display_name == "Kirkland Signature 2% Milk"
     assert item.nutriscore_grade == "a"
     assert item.nova_group == 1
     assert item.energy_kcal_100g == 50

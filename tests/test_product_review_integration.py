@@ -7,6 +7,8 @@ import psycopg
 import pytest
 from psycopg.rows import dict_row
 
+from app.application import ExpenseApplicationService
+from app.config import Settings
 from app.dashboard import DashboardRepository
 from app.errors import ConflictError, NotFoundError, ValidationReferenceError
 from app.models import TransactionDraftCreate, TransactionItemCreate, TransactionItemUpdate
@@ -564,3 +566,75 @@ def test_basket_uses_old_evidence_but_only_counts_recent_observations(old_eviden
             else:
                 assert not basket.products
                 assert not points
+
+
+def test_catalogue_selected_corrections_are_atomic_and_reversible() -> None:
+    assert ADMIN_URL and RUNTIME_URL
+    owner = uuid4()
+    with psycopg.connect(ADMIN_URL,row_factory=dict_row) as admin:
+        _user(admin,owner)
+        pairs = [_item(admin,owner,raw_name=name) for name in ("Apple", "APL", "Rejected")]
+    with psycopg.connect(RUNTIME_URL,row_factory=dict_row) as runtime, runtime.transaction():
+        repo = _context(runtime,owner)
+        role = runtime.execute("select current_user as role").fetchone()
+        assert role and role["role"] != "postgres"
+        requests=[]
+        for _,item in pairs:
+            patch=ReviewPatch(product_identity_key="catalogue-apple",product_type_key="apple.honeycrisp")
+            preview=repo.preview(ReviewPreviewRequest(item_id=item,patch=patch))
+            requests.append(ReviewDecisionRequest(item_id=item,operation_id=preview.operation_id,patch=patch,
+                decision="confirmed",reason="Synthetic owner approval",
+                expected_revisions={item:preview.affected[0]["revision"]}))
+        first,second,rejected=requests
+        repo.decide(rejected.model_copy(update={"decision":"rejected","patch":ReviewPatch()}))
+        assert repo._item(rejected.item_id)["product_identity_key"] is None
+        with pytest.raises(ConflictError),runtime.transaction():
+            repo.decide(first)
+            repo.decide(second.model_copy(update={"expected_revisions":{second.item_id:999}}))
+        assert not repo.history(first.item_id)
+        assert repo._item(first.item_id)["product_identity_key"] is None
+        with runtime.transaction():
+            for request in (first,second):
+                assert repo.decide(request).affected_count==1
+                assert repo.decide(request).idempotent_replay
+        for request in (first,second):
+            assert repo._item(request.item_id)["product_identity_key"]=="catalogue-apple"
+            undo=ReviewReverseRequest(event_id=repo.history(request.item_id)[0]["id"],operation_id=uuid4(),
+                reason="Revert synthetic selection")
+            repo.reverse(undo)
+            assert repo.reverse(undo).idempotent_replay
+            restored=repo._item(request.item_id)
+            assert restored["product_identity_key"] is None and restored["line_total_amount"]==5
+
+def test_catalogue_evidence_is_owner_scoped_and_revision_bound() -> None:
+    assert ADMIN_URL and RUNTIME_URL
+    owner, other = uuid4(), uuid4()
+    with psycopg.connect(ADMIN_URL, row_factory=dict_row) as admin:
+        _user(admin, owner)
+        _user(admin, other)
+        tx, item = _item(admin, owner, raw_name="Synthetic apples")
+        foreign, _ = _item(admin, other, raw_name="Synthetic apples")
+    with psycopg.connect(RUNTIME_URL, row_factory=dict_row) as runtime, runtime.transaction():
+        review = _context(runtime, owner)
+        service = ExpenseApplicationService(runtime, owner, Settings())
+        transaction = service.transactions.get_transaction(tx)
+        check = service.catalogue_evidence(transaction)[0]
+        assert check.id == item and check.alias_targets == 0 and check.review_decision is None
+        with pytest.raises(NotFoundError):
+            service.transactions.get_transaction(foreign)
+        review.decide(ReviewDecisionRequest(
+            item_id=item, patch=ReviewPatch(), operation_id=uuid4(),
+            decision="rejected", reason="Wrong variety", expected_revisions={item: check.evidence_revision},
+        ))
+        assert service.catalogue_evidence(transaction)[0].review_decision == "rejected"
+        patch = ReviewPatch(product_identity_key="reviewed-fruit", product_type_key="apple",
+                            confirm_fields=["quantity"])
+        review.decide(ReviewDecisionRequest(
+            item_id=item, patch=patch, operation_id=uuid4(), decision="confirmed",
+            reason="Owner corrected variety", expected_revisions={item: check.evidence_revision},
+        ))
+        with pytest.raises(ConflictError):
+            service.catalogue_evidence(transaction)
+        updated = service.catalogue_evidence(service.transactions.get_transaction(tx))[0]
+        assert updated.evidence_revision > check.evidence_revision
+        assert updated.review_decision != "rejected"

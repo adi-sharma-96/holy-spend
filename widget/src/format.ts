@@ -97,6 +97,7 @@ export function decimal(value: string | number | null | undefined): string {
 
 export function itemName(item: ExpenseItem): string {
   return (
+    item.display_name ||
     item.variant_name ||
     item.concept_name ||
     item.interpreted_name ||

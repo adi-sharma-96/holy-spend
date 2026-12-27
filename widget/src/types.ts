@@ -30,6 +30,8 @@ export type ExpenseItem = {
   concept_id?: string | null;
   variant_id?: string | null;
   concept_name?: string | null;
+  display_name?: string | null;
+  display_conflicts?: string[];
   variant_name?: string | null;
   product_identity_key?: string | null;
   product_type_key?: string | null;

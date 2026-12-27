@@ -510,7 +510,7 @@ function PriceCard({
   );
 }
 
-type DealsListEntry = { label: string; items: PriceChange[] };
+type DealsListEntry = { label: string; series: Map<string, PriceChange[]> };
 
 function needsProductReview(coverage?: PriceCoverage) {
   return coverage?.eligible_items === 0 && Boolean(
@@ -561,7 +561,16 @@ function DealsList({
         order.push(label);
       }
     }
-    return order.map((label) => ({ label, items: byLabel.get(label)! }));
+    return order.map((label) => {
+      const items = byLabel.get(label)!;
+      const series = new Map<string, typeof items>();
+      for (const item of items) {
+        const group = series.get(item.label);
+        if (group) group.push(item);
+        else series.set(item.label, [item]);
+      }
+      return { label, series };
+    });
   }, [priceChanges]);
 
   return (
@@ -586,20 +595,28 @@ function DealsList({
               <span>{entry.label}</span>
               <span>
                 <small>
-                  {entry.items.length} product{entry.items.length === 1 ? "" : "s"}
+                  {entry.series.size} product{entry.series.size === 1 ? "" : "s"}
                 </small>{" "}
                 <Icon name={isExpanded ? "arrow-up" : "arrow-down"} size={14} />
               </span>
             </button>
             {isExpanded && (
               <div className="price-tile-grid">
-                {entry.items.map((change) => (
-                  <PriceCard
-                    change={change}
-                    onOpenPrice={onOpenPrice}
-                    key={`${change.identity_key}-${change.currency}-${change.normalized_unit}`}
-                  />
-                ))}
+                {Array.from(entry.series, ([label, items]) => {
+                  const cards = items.map((change) => (
+                    <PriceCard
+                      change={change}
+                      onOpenPrice={onOpenPrice}
+                      key={`${change.identity_key}-${change.currency}-${change.normalized_unit}`}
+                    />
+                  ));
+                  return items.length === 1 ? cards : (
+                    <details key={label} style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+                      <summary>{label} · {items.length} separate histories</summary>
+                      {cards}
+                    </details>
+                  );
+                })}
               </div>
             )}
           </div>

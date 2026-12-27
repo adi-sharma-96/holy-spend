@@ -902,7 +902,7 @@ def test_personal_basket_separates_exact_products_and_weights_by_spend() -> None
     assert index.window_days == 180
     assert index.product_count == 2
     labels = {product.label for product in index.products}
-    assert labels == {"Test Market Honeycrisp Apples", "Greek Yogurt"}
+    assert labels == {"Honeycrisp Apples", "Greek Yogurt"}
     # total_tracked_spend comes from an independent query over ALL confirmed
     # spend across the trackable categories, not just rows with a normalized
     # name/unit price - it can be (and here is) larger than what the tracked
@@ -917,12 +917,12 @@ def test_personal_basket_separates_exact_products_and_weights_by_spend() -> None
     assert index.overall_delta_percent == Decimal("3.8")
     assert index.confidence == "low"
 
-    apples = next(p for p in index.products if p.label == "Test Market Honeycrisp Apples")
+    apples = next(p for p in index.products if p.label == "Honeycrisp Apples")
     assert apples.delta_percent == Decimal("20.0")
     assert apples.purchase_count == 2
     assert apples.spend_amount == Decimal("13.20")
     # Sorted by spend share: yogurt (15.00) leads apples (13.20).
-    assert [p.label for p in index.products] == ["Greek Yogurt", "Test Market Honeycrisp Apples"]
+    assert [p.label for p in index.products] == ["Greek Yogurt", "Honeycrisp Apples"]
 
     for _sql, params in conn.calls:
         assert params["currency"] == "CAD"

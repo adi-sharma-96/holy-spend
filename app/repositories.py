@@ -5,6 +5,7 @@ from uuid import UUID
 
 from psycopg.types.json import Jsonb
 
+from app.catalogue import resolve
 from app.errors import ConflictError, NotFoundError, ValidationReferenceError
 from app.measurements import derive_normalized_price
 from app.models import (
@@ -1620,10 +1621,13 @@ class TransactionRepository:
         return [
             TransactionItem(
                 **row,
+                stored_evidence_empty=row.get("field_provenance") == {},
+                display_name=product.label, display_conflicts=product.conflicts,
                 theme_slugs=self.theme_slugs_for_item(row["id"]),
                 facet_value_keys=self.facet_value_keys_for_item(row["id"]),
             )
             for row in rows
+            for product in [resolve(row)]
         ]
 
     def get_item(self, transaction_id: UUID, item_id: UUID) -> TransactionItem:

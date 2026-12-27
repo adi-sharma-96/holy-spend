@@ -16,6 +16,7 @@ from app.models import (
     ValidationSeverity,
 )
 from app.plugin_models import (
+    CatalogueEvidence,
     ExpenseCorrectionRequest,
     ExpenseDraftSaveRequest,
     ExpenseSnapshot,
@@ -26,6 +27,7 @@ from app.receipt_details import require_receipt_details
 from app.receipt_files import ReceiptRepository
 from app.receipt_workflows import ReceiptWorkflowRepository, fingerprint
 from app.reconciliation import ReconciliationService, has_blocking_issues, item_gross_total
+from app.repeat_products import check_aliases
 from app.repositories import TransactionRepository
 
 
@@ -38,6 +40,25 @@ class ExpenseApplicationService:
         self.settings = settings
         self.transactions = TransactionRepository(conn, user_id)
         self.receipts = ReceiptRepository(conn, user_id)
+
+    def catalogue_evidence(self, transaction: TransactionDetail) -> list[CatalogueEvidence]:
+        """Read every line, including resolved, rejected and non-purchase rows."""
+        rows = self.conn.execute(
+            """select i.id, i.raw_name, i.brand, i.evidence_revision,
+                      (select d.decision from product_review_decisions d
+                       where d.user_id=i.user_id and d.item_id=i.id and d.issue_key='product_data'
+                         and d.evidence_revision=i.evidence_revision
+                       order by d.created_at desc, d.id desc limit 1) as review_decision
+               from transaction_items i
+               where i.user_id=%(owner)s and i.transaction_id=%(transaction)s order by i.id""",
+            {"owner": self.user_id, "transaction": transaction.id},
+        ).fetchall()
+        if {r["id"]: r["evidence_revision"] for r in rows} != {
+            i.id: i.evidence_revision for i in transaction.items
+        }:
+            raise ConflictError("Expense changed during evidence read. Reload the transaction.")
+        check_aliases(self.conn, self.user_id, rows)
+        return [CatalogueEvidence.model_validate(row) for row in rows]
 
     def get_expense(self, transaction_id: UUID) -> ExpenseSnapshot:
         transaction = self.transactions.get_transaction(transaction_id)

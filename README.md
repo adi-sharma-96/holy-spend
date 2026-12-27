@@ -210,3 +210,26 @@ Creation requires a non-development `PAT_PEPPER` even when `ENVIRONMENT` default
 To check a previously saved token without database access or a local pepper, run `python -m scripts.manage_pat verify --verify-url https://your-api.example --user-id <UUID> --token-id <UUID>`. The token is entered at a hidden prompt; `--stdin` is available for protected pipelines. Repeat `--scope <SCOPE>` for an exact expected scope set. Without scopes, only identity is checked. Exit codes: `VERIFIED=0`, `AUTH_REJECTED=10`, `IDENTITY_MISMATCH=11`, `VERIFICATION_UNAVAILABLE=12`, `TARGET_INCOMPATIBLE=13`, `VERIFICATION_DENIED=14`, `CREATED_UNVERIFIED=15`, `CONFIGURATION_ERROR=16`. A 401 does not identify the cause; network failure does not imply rejection. Verification proves acceptance at the selected origin, not MCP or host readiness.
 
 `PAT_PEPPER` remains the current hashing secret. An optional previous secret requires all three settings: `PAT_PREVIOUS_PEPPER`, `PAT_PREVIOUS_PEPPER_VERSION`, and a timezone-aware `PAT_PREVIOUS_PEPPER_RETIRE_AT`; label the current key with `PAT_PEPPER_VERSION` (default `v1`). New PAT and OAuth tokens use only the current key. The previous key stops authenticating at the deadline, without a restart. Deploy dual-key-capable code with the old key still current before activating a new current key. Keep both keys available while any new-key tokens may exist; an older single-key revision cannot authenticate them.
+
+## Offline catalogue review
+
+Display names are derived at read time. Keep raw wording, measurement evidence and existing history keys when saving. The optional display fields require no database upgrade. Roll back by restoring the prior API and widget together.
+
+Use a private ignored directory with a sanitized single-owner export. In `inventory.json`, put the ordered list responses in `pages` and one detail response per transaction in `details`. Remove notes, file names, URLs, secrets and free-form metadata. In `closing.json`, store the second listing under `pages` and a `checks` map from each transaction ID to the result of comparing two complete detail reads. Use a pseudonymous owner scope. Never combine accounts.
+
+Freeze `baseline.json` by calling `scripts.catalogue_replay.replay(observations(details, scope), end_date)` against the baseline dashboard and serializing its return value to JSON. Use the same scope and date in the dry run.
+
+```sh
+python -m scripts.catalogue_audit output/review local 2026-01-01
+python -m pytest tests/test_catalogue.py
+```
+
+The command validates paging, compares both simulations, and writes local JSON reports and grouped questions. It has no live writer. Older exports may lack alias counts, decisions or legacy evidence markers. Review those independently before considering any link. The SQLite rehearsal is in memory only. No deployment, migration or reader applies the manifest.
+
+Keep the private targets.json registry across replays for the same owner. It binds confirmed variant and pack evidence to a stable proposal even as observations change. A stored identity takes precedence over a new proposal. Disagreements must be resolved independently. A missing identity does not generate a question by itself.
+
+The optional stored_evidence_empty marker distinguishes empty stored evidence from explicit unknowns in new detail exports. Old exports can be explored in sensitivity.json only. To compare a frozen capture with a server listing, supply server.json with listing and basket, end.json with the closing listing, details.json keyed by transaction ID, and history.json keyed by basket identity. Optional queue.json contains review rows with evidence revisions. Missing or capped supporting records are not proof of approval. The offline sandbox requires explicit selection and a separate approval digest for each direction. It cannot write to Holy Spend.
+
+For a full audit request `get_expense` with `include_catalogue_evidence=true` for every transaction, including resolved items. Keep the top-level `catalogue_evidence` array with each detail. Each entry contains the item ID, evidence revision, owner-wide alias target count used by repeat matching and the latest product decision for that revision. An explicit null decision means no matching decision was found. An absent projection means unknown. The issue queue is only a partial fallback. Use ordered lists of pages for both server listings when pagination is required.
+
+Freeze the baseline with the same evidence. The audit rejects inconsistent revisions and missing pages. Check support.json for gaps and supported-links.json for evidence-backed candidates. The separate proposed.json and sensitivity.json scenarios may include blocked hypothetical links. Never import those as mappings. The manifest counts overlap between display previews and primary dispositions. See manifest-counts.json for the breakdown.

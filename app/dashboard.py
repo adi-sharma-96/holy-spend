@@ -5,6 +5,8 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 from uuid import UUID
 
+from app.catalogue import merchant as merchant_label
+from app.catalogue import resolve
 from app.models import TransactionSummary
 from app.normalization import product_text
 from app.personal_basket import exact_basket_identity
@@ -110,17 +112,7 @@ def _price_observations(rows: list[dict[str, Any]], coverage: ComparisonCoverage
 
 
 def _price_label(row: dict[str, Any], fallback: str) -> str:
-    name = str(row.get("normalized_name") or fallback)
-    if name.islower():
-        name = name.title()
-    brand = row.get("brand")
-    if brand and brand.casefold() not in name.casefold():
-        name = f"{brand} {name}"
-    raw = str(row.get("raw_name") or "").casefold().split()
-    for word in ("fairtrade", "organic"):
-        if word in raw and word not in name.casefold():
-            name = f"{word.title()} {name}"
-    return name
+    return resolve(row, fallback).label
 
 
 def _quantity_label(row: Any) -> str | None:
@@ -787,7 +779,8 @@ class DashboardRepository:
         rows = self.conn.execute(
             f"""
             /* dashboard:price-changes */
-            select {self._repeat_columns} i.raw_name, i.concept_id, i.variant_id, t.id as transaction_id, i.brand,
+            select {self._repeat_columns} pv.canonical_name as variant_name,
+                   i.raw_name, i.concept_id, i.variant_id, t.id as transaction_id, i.brand,
                    i.normalized_name, node.stable_key as taxonomy_key,
                    node.name as taxonomy_name, t.currency, i.normalized_unit,
                    i.normalized_unit_price_amount as price, t.transaction_date,
@@ -813,6 +806,7 @@ class DashboardRepository:
                           where a.item_id = i.id and a.type = 'refund') as has_refund
             from transaction_items i
             join transactions t on t.id = i.transaction_id and t.user_id = i.user_id
+            left join product_variants pv on pv.id = i.variant_id
             left join taxonomy_nodes node on node.id = i.taxonomy_node_id
             where i.user_id = %(user_id)s
               and t.status = 'confirmed'
@@ -923,6 +917,10 @@ class DashboardRepository:
     ) -> list[dict[str, Any]]:
         # SQL bounds evidence by owner and end date. Resolve once per batch
         # before trimming observations, so older decisions still apply.
+        for row in rows:
+            field = "merchant_name" if "merchant_name" in row else "merchant"
+            if row.get(field):
+                row[field] = merchant_label(None, row[field])[0]
         if self._repeat_columns:
             check_aliases(self.conn, self.user_id, rows)
             rows = match_repeats(rows)
@@ -976,7 +974,8 @@ class DashboardRepository:
         rows = self.conn.execute(
             f"""
             /* dashboard:personal-basket */
-            select {self._repeat_columns} i.raw_name, i.concept_id, i.variant_id, t.id as transaction_id,
+            select {self._repeat_columns} pv.canonical_name as variant_name,
+                   i.raw_name, i.concept_id, i.variant_id, t.id as transaction_id,
                    i.normalized_name, i.brand, node.stable_key as taxonomy_key,
                    node.name as taxonomy_name, i.normalized_unit, i.normalized_unit_price_amount as price,
                    i.line_total_amount, t.transaction_date,
@@ -989,6 +988,7 @@ class DashboardRepository:
                           where a.item_id = i.id and a.type = 'refund') as has_refund
             from transaction_items i
             join transactions t on t.id = i.transaction_id and t.user_id = i.user_id
+            left join product_variants pv on pv.id = i.variant_id
             left join taxonomy_nodes node on node.id = i.taxonomy_node_id
             where i.user_id = %(user_id)s
               and t.status = 'confirmed'
@@ -1023,10 +1023,10 @@ class DashboardRepository:
                 continue
             assert identity is not None
             exact_key = f"{row['product_identity_key']}@{row['normalized_unit']}"
-            labels[exact_key] = _price_label(row, identity.label) if row.get("_repeat_match") else identity.label
             group = grouped[exact_key]
             if not group or decide_comparison(group[0], row).eligible:
                 group.append(row)
+                labels[exact_key] = _price_label(row, identity.label)
             else:
                 _add_coverage(comparison_coverage, row, decide_comparison(group[0], row).reasons)
 
@@ -1195,7 +1195,8 @@ class DashboardRepository:
         rows = self.conn.execute(
             f"""
             /* dashboard:item-price-history */
-            select {self._repeat_columns} i.raw_name,
+            select {self._repeat_columns} pv.canonical_name as variant_name,
+                   i.raw_name,
                    t.id as transaction_id, i.id as transaction_item_id,
                    t.transaction_date,
                    coalesce(t.merchant_name_normalized, t.merchant_name_raw) as merchant_name,
@@ -1300,7 +1301,7 @@ class DashboardRepository:
                 continue
             if product_label is None:
                 if identity_type == "basket" and basket_identity and not row.get("_repeat_match"):
-                    product_label = basket_identity.label
+                    product_label = _price_label(row, basket_identity.label)
                 else:
                     product_label = _price_label(row, canonical.label if canonical else row["display_name"])
             selected_rows.append(row)
@@ -1333,7 +1334,12 @@ class DashboardRepository:
             """
             /* dashboard:search-known-items */
             select
-                (array_agg(i.normalized_name order by t.transaction_date desc))[1] as normalized_name,
+                (array_agg(i.normalized_name order by t.transaction_date desc,i.id))[1] as normalized_name,
+                (array_agg(i.field_provenance order by t.transaction_date desc,i.id))[1] as field_provenance,
+                (array_agg(i.product_identity_key order by t.transaction_date desc,i.id))[1] as product_identity_key,
+                (array_agg(i.raw_name order by t.transaction_date desc,i.id))[1] as raw_name,
+                (array_agg(i.package_value order by t.transaction_date desc,i.id))[1] as package_value,
+                (array_agg(i.package_unit order by t.transaction_date desc,i.id))[1] as package_unit,
                 i.brand,
                 (array_agg(node.stable_key order by t.transaction_date desc))[1] as taxonomy_key,
                 (array_agg(node.name order by t.transaction_date desc))[1] as taxonomy_name,
@@ -1361,6 +1367,7 @@ class DashboardRepository:
         ).fetchall()
         items = [
             KnownItemMatch(
+                display_name=resolve(row).label,
                 normalized_name=row["normalized_name"],
                 brand=row["brand"],
                 taxonomy_key=row["taxonomy_key"],

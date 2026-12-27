@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.catalogue import resolve
 from app.errors import ConflictError, NotFoundError
 from app.nutrition_identity import nutrition_identity_key
 from app.product_evidence import ItemEvidence, readiness_reasons
@@ -153,7 +154,8 @@ class ProductReviewRepository:
     def queue(self, *, limit: int = 50, include_suppressed: bool = False) -> list[dict[str, Any]]:
         rows = self.conn.execute(
             """
-            select i.id, i.item_role, i.raw_name, i.normalized_name, i.brand, i.product_identity_key,
+            select pv.canonical_name as variant_name,
+                   i.id, i.item_role, i.raw_name, i.normalized_name, i.brand, i.product_identity_key,
                    i.product_type_key, i.field_provenance, i.evidence_revision,
                    i.quantity, i.unit, i.package_value, i.package_unit,
                    i.measured_value, i.measured_unit, i.normalized_unit,
@@ -169,6 +171,7 @@ class ProductReviewRepository:
                    latest_review.decision as review_decision
             from transaction_items i
             join transactions t on t.id = i.transaction_id and t.user_id = i.user_id
+            left join product_variants pv on pv.id = i.variant_id
             left join taxonomy_nodes node on node.id = i.taxonomy_node_id
             left join lateral (
                 select d.decision from product_review_decisions d
@@ -206,6 +209,7 @@ class ProductReviewRepository:
                 reasons.append("conflicting_aliases")
             if not reasons:
                 continue
+            row["display_name"] = resolve(row).label
             row["reasons"] = reasons
             row["priority"] = float(abs(row["line_total_amount"])) * (1 + min(row["repeat_count"], 10)) * (
                 1 + len(reasons)
@@ -231,6 +235,7 @@ class ProductReviewRepository:
         for entry in rows:
             item = self._item(entry["item_id"])
             item["reasons"] = list(readiness_reasons(item))
+            item["display_name"] = resolve(item).label
             item["last_corrected_at"] = entry["last_corrected_at"]
             results.append(item)
         return results

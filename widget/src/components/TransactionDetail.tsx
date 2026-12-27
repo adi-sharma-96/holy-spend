@@ -130,7 +130,11 @@ export function TransactionDetail({
               return (
                 <div className="line-item-view" key={item.id || `${itemName(item)}-${index}`}>
                   <span className="line-item-name">
-                    <strong>{itemName(item)}</strong>
+                    <strong style={{ overflowWrap: "anywhere" }}>{itemName(item)}</strong>
+                    {item.raw_name && item.raw_name !== itemName(item) && (
+                      <details><summary>Receipt wording</summary>{item.raw_name}</details>
+                    )}
+                    {item.display_conflicts?.map(reason => <small key={reason}>{reason}</small>)}
                     <small>
                       {taxonomyPath
                         || item.taxonomy_node_name

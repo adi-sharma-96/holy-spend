@@ -125,7 +125,15 @@ class ReceiptSnapshot(BaseModel):
     files: list[ReceiptFileRecord]
 
 
+class CatalogueEvidence(BaseModel):
+    id: UUID
+    evidence_revision: int
+    alias_targets: int = Field(ge=0)
+    review_decision: str | None
+
+
 class ExpenseSnapshot(BaseModel):
+    catalogue_evidence: list[CatalogueEvidence] | None = None
     transaction: TransactionDetail
     receipt: ReceiptSnapshot | None = None
 
@@ -514,6 +522,7 @@ class ItemPriceSeries(BaseModel):
 
 
 class KnownItemMatch(BaseModel):
+    display_name: str | None = None
     normalized_name: str
     brand: str | None
     taxonomy_key: str | None

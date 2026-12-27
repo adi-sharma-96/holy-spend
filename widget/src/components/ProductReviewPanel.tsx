@@ -5,6 +5,7 @@ type ReviewRow = {
   id: string;
   transaction_id: string;
   raw_name: string | null;
+  display_name?: string;
   normalized_name: string | null;
   brand: string | null;
   taxonomy_key: string | null;
@@ -272,7 +273,7 @@ export function ProductReviewPanel({ onBack }: { onBack: () => void }) {
           {queue.map((row) => (
             <button key={row.id} type="button" className="review-row" onClick={() => choose(row)}
               aria-pressed={selectedId === row.id}>
-              <strong>{row.normalized_name || row.raw_name || "Unnamed item"}</strong>
+              <strong>{row.display_name || row.normalized_name || row.raw_name || "Unnamed item"}</strong>
               <span>{row.reasons.join(", ")}</span>
               {row.review_decision && <small>Last decision: {row.review_decision}</small>}
               <small>{row.repeat_count} similar lines · {row.line_total_amount} · priority {row.priority.toFixed(0)}</small>
@@ -281,14 +282,14 @@ export function ProductReviewPanel({ onBack }: { onBack: () => void }) {
           <h3>Recent corrections ({recent.length})</h3>
           {recent.length === 0 && <p>No product corrections yet.</p>}
           {recent.map((row) => <button key={row.id} type="button" className="review-row"
-            onClick={() => choose(row)} aria-label={`View correction history for ${row.normalized_name || row.raw_name}`}>
-            <strong>{row.normalized_name || row.raw_name || "Unnamed item"}</strong>
+            onClick={() => choose(row)} aria-label={`View correction history for ${row.display_name || row.normalized_name || row.raw_name}`}>
+            <strong>{row.display_name || row.normalized_name || row.raw_name || "Unnamed item"}</strong>
             {row.last_corrected_at && <small>Corrected {row.last_corrected_at}</small>}
           </button>)}
         </section>
         <section className="surface">
           {!selected ? <p>Select an item to inspect its evidence and correction history.</p> : <>
-            <h3>{selected.normalized_name || selected.raw_name}</h3>
+            <h3>{selected.display_name || selected.normalized_name || selected.raw_name}</h3>
             {!selectedIsQueued && <p>This item has left the review queue. Its correction history remains available.</p>}
             <p>Receipt text: {selected.raw_name || "Unavailable"}</p>
             <p>Reporting leaf: {selected.taxonomy_key || "Unknown"}</p>

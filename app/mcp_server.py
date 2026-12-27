@@ -520,11 +520,15 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
             openWorldHint=False,
         ),
     )
-    def get_expense(transaction_id: UUID) -> ExpenseSnapshot:
+    def get_expense(transaction_id: UUID, include_catalogue_evidence: bool = False) -> ExpenseSnapshot:
         def action() -> ExpenseSnapshot:
             principal = resolver.resolve()
             with user_transaction(principal.user_id) as conn:
-                return ExpenseApplicationService(conn, principal.user_id, settings).get_expense(transaction_id)
+                service = ExpenseApplicationService(conn, principal.user_id, settings)
+                snapshot = service.get_expense(transaction_id)
+                if include_catalogue_evidence:
+                    snapshot.catalogue_evidence = service.catalogue_evidence(snapshot.transaction)
+                return snapshot
 
         return _safe(action)
 
