@@ -2,7 +2,7 @@
 export const TAXONOMY_V2 = {
   "version": "2.0.0",
   "version_id": "c39450a8-ead7-53d3-821f-956df5f5eba5",
-  "content_hash": "3dba3f1083b8bd3b3490864582a1f6cb4b7356a2dfe2bde264fc9679e9875642",
+  "content_hash": "b565cbb535079cbf157b8621195099ebd60f98f022f63bbe8f99340fa258dbd6",
   "levels": [
     "Domain",
     "Group",
@@ -3796,6 +3796,95 @@ export const TAXONOMY_V2 = {
         }
       ],
       "synonyms": [],
+      "metadata": {}
+    },
+    {
+      "id": "ef4d153c-5c4d-55f1-884f-4b7c9d856b1c",
+      "stable_key": "food_dining.groceries.produce.fruit.tropical.pomegranates",
+      "parent_key": "food_dining.groceries.produce.fruit.tropical",
+      "name": "Pomegranates",
+      "description": "Pomegranates",
+      "level": 6,
+      "sort_order": 130,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "8e65732a-309e-56bb-9b02-21234af46dad",
+          "stable_key": "food_dining.groceries.produce",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Produce"
+        },
+        {
+          "id": "181372c5-b366-5c20-a97d-737e31ae7452",
+          "stable_key": "food_dining.groceries.produce.fruit",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Fruit"
+        },
+        {
+          "id": "726804fa-8774-545e-8281-e31dc1ac4bff",
+          "stable_key": "food_dining.groceries.produce.fruit.tropical",
+          "level": 5,
+          "level_name": "Class",
+          "name": "Tropical Fruit"
+        },
+        {
+          "id": "ef4d153c-5c4d-55f1-884f-4b7c9d856b1c",
+          "stable_key": "food_dining.groceries.produce.fruit.tropical.pomegranates",
+          "level": 6,
+          "level_name": "Subclass",
+          "name": "Pomegranates"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.produce",
+          "name": "Produce"
+        },
+        {
+          "key": "food_dining.groceries.produce.fruit",
+          "name": "Fruit"
+        },
+        {
+          "key": "food_dining.groceries.produce.fruit.tropical",
+          "name": "Tropical Fruit"
+        },
+        {
+          "key": "food_dining.groceries.produce.fruit.tropical.pomegranates",
+          "name": "Pomegranates"
+        }
+      ],
+      "synonyms": [
+        "pomegranate",
+        "anar"
+      ],
       "metadata": {}
     },
     {

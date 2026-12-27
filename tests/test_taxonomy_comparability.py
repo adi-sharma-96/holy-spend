@@ -15,6 +15,7 @@ def test_named_fruits_and_yogurt_types_are_distinct_comparison_groups() -> None:
         "produce.fruit.tropical.rambutans",
         "produce.fruit.tropical.dragon_fruit",
         "produce.fruit.tropical.passion_fruit",
+        "produce.fruit.tropical.pomegranates",
         "dairy_eggs.yogurt_fermented.greek_yogurt.plain",
         "dairy_eggs.yogurt_fermented.greek_yogurt.flavoured",
         "dairy_eggs.yogurt_fermented.regular_yogurt.plain",
@@ -48,10 +49,12 @@ def test_unknown_and_legacy_buckets_never_become_comparison_products() -> None:
 def test_upgrade_seeds_the_same_catalog_as_clean_install() -> None:
     migration = (ROOT / "supabase/migrations/0030_specific_fruit_and_yogurt.sql").read_text()
     migration += (ROOT / "supabase/migrations/0034_specific_grains_and_frozen_produce.sql").read_text()
+    migration += (ROOT / "supabase/migrations/0041_pomegranates.sql").read_text()
     catalog = load_catalog(ROOT / "taxonomy/v2/taxonomy.yaml")
     assert catalog.content_hash in migration
     for node in catalog.nodes:
-        if ".tropical.kiwis" in node.stable_key or ".yogurt_fermented." in node.stable_key:
+        fruit = node.stable_key.endswith((".tropical.kiwis", ".tropical.pomegranates"))
+        if fruit or ".yogurt_fermented." in node.stable_key:
             assert str(node.id) in migration
 
 

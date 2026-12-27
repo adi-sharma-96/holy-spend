@@ -126,6 +126,9 @@ nodes:
                       - key: tropical_other
                         name: Other Tropical Fruit
                         description: Unspecified or other tropical fruit; not a comparable product. Prefer a named fruit leaf whenever identifiable.
+                      - key: pomegranates
+                        name: Pomegranates
+                        synonyms: [pomegranate, anar]
                   - key: dried_fruit
                     name: Dried Fruit
                     synonyms: [raisins, dates, prunes, dried apricots]
