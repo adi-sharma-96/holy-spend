@@ -25,6 +25,7 @@ from app.plugin_models import (
 )
 from app.receipt_details import require_receipt_details
 from app.receipt_files import ReceiptRepository
+from app.receipt_learning import Choice, apply_products, digest, owner_lock, persist, prepare, preview, progress, record
 from app.receipt_workflows import ReceiptWorkflowRepository, fingerprint
 from app.reconciliation import ReconciliationService, has_blocking_issues, item_gross_total
 from app.repeat_products import check_aliases
@@ -67,7 +68,10 @@ class ExpenseApplicationService:
         if receipt is not None:
             files: list[ReceiptFileRecord] = [owned.public_record() for owned in self.receipts.list_files(receipt.id)]
             receipt_snapshot = ReceiptSnapshot(receipt=receipt, files=files)
-        return ExpenseSnapshot(transaction=transaction, receipt=receipt_snapshot)
+        review = None
+        if transaction.status == TransactionStatus.DRAFT:
+            review = preview(self.conn, self.user_id, transaction)
+        return ExpenseSnapshot(transaction=transaction, receipt=receipt_snapshot, product_review=review)
 
     def save_draft(self, request: ExpenseDraftSaveRequest) -> MutationResult:
         if request.draft.currency not in self.settings.supported_currencies:
@@ -171,26 +175,53 @@ class ExpenseApplicationService:
         )
         return MutationResult(expense=self.get_expense(transaction.id))
 
+    def save_review(self,tx:UUID,revision:datetime|None,token:str,choices:list[Choice])->ExpenseSnapshot:
+        owner_lock(self.conn,self.user_id)
+        status,current=self.transactions.lock_draft(tx)
+        if status!=TransactionStatus.DRAFT or revision!=current:
+            raise ConflictError("Draft changed")
+        t=self.transactions.get_transaction(tx)
+        context:dict[str,Any]={}
+        review=preview(self.conn,self.user_id,t,lock=True,context=context)
+        answers=prepare(t,review,context,choices)
+        if token!=review["token"]:
+            if answers and answers==review["answers"]:
+                return self.get_expense(tx)
+            raise ConflictError("Product review changed")
+        persist(self.conn,self.user_id,tx,context,answers)
+        return self.get_expense(tx)
+
     def confirm(
         self,
         transaction_id: UUID,
         explicit_approval: bool,
         expected_revision: datetime | None = None,
         acknowledged_warning_digest: str | None = None,
+        review_token: str | None = None, choices: list[Choice] | None = None,
     ) -> TransactionDetail:
         if not explicit_approval:
             raise ConflictError("Explicit user approval is required before confirmation")
-        return self._confirm(transaction_id, expected_revision, acknowledged_warning_digest, standing=False)
+        return self._confirm(transaction_id, expected_revision, acknowledged_warning_digest, standing=False,
+                             review_token=review_token, choices=choices)
 
-    def confirm_routine_receipt(self, transaction_id: UUID, revision: datetime) -> TransactionDetail:
-        return self._confirm(transaction_id, revision, None, standing=True)
+    def confirm_routine_receipt(self, transaction_id: UUID, revision: datetime, token: str) -> TransactionDetail:
+        return self._confirm(transaction_id, revision, None, standing=True, review_token=token)
 
     def _confirm(
         self, transaction_id: UUID, expected_revision: datetime | None,
         acknowledged_warning_digest: str | None, *, standing: bool,
+        review_token: str | None = None, choices: list[Choice] | None = None,
     ) -> TransactionDetail:
+        if review_token or standing or choices:
+            owner_lock(self.conn,self.user_id)
+        approval=digest([transaction_id,expected_revision,acknowledged_warning_digest,review_token,
+                         [c.model_dump(mode="json") for c in choices or []]])
         status, revision = self.transactions.lock_draft(transaction_id)
         if status == TransactionStatus.CONFIRMED:
+            if (review_token or choices) and (
+                progress(self.conn,self.user_id,transaction_id).get("approval_hash")!=approval
+            ):
+                raise ConflictError("A different review was already confirmed")
             return self.transactions.get_transaction(transaction_id)
         if status != TransactionStatus.DRAFT or expected_revision is None or expected_revision != revision:
             raise ConflictError("Draft revision changed; validate and review the current draft before confirmation")
@@ -205,6 +236,15 @@ class ExpenseApplicationService:
         ]
         if warnings and acknowledged_warning_digest != fingerprint(warnings):
             raise ConflictError("Warnings changed or were not acknowledged for this revision")
+        if choices and not review_token:
+            raise ConflictError("Review current products first")
+        if not review_token and progress(self.conn, self.user_id, transaction_id).get("answers"):
+            raise ConflictError("Include the reviewed product answers before approval")
+        if review_token or standing:
+            context:dict[str,Any]={}
+            review = preview(self.conn, self.user_id, transaction, lock=True,context=context)
+            if review["token"] != review_token or (standing and (choices or not review["clean"])):
+                raise ConflictError("Product evidence changed. Review the draft again")
         if standing and (
             self.settings.routine_receipt_auto_confirm_owner != self.user_id
             or self.settings.owner_user_id != self.user_id
@@ -212,8 +252,19 @@ class ExpenseApplicationService:
             or transaction.adjustments or delta != 0 or warnings or transaction.total_amount <= 0
         ):
             raise ConflictError("Routine receipt authorization or validation changed")
+        if review_token or standing:
+            submitted = {str(choice.item_id) for choice in choices or []}
+            if any(answer["item_id"] not in submitted for answer in review["answers"]):
+                raise ConflictError("Include the reviewed product answers before approval")
+            answers=prepare(transaction,review,context,choices or [])
+            apply_products(self.conn,self.user_id,transaction,review,context,choices or [])
+            persist(self.conn,self.user_id,transaction_id,context,answers,approval)
         self.transactions.set_validation_result(transaction_id, delta, issues)
         confirmed = self.transactions.confirm_transaction(transaction_id, standing=standing)
+        if review_token or standing:
+            # Classification approval bumps the item revision. Bind the observation to
+            # that final revision in the same transaction as the expense.
+            record(self.conn, self.user_id, confirmed, review, choices or [])
         ReceiptWorkflowRepository(self.conn, self.user_id).sync_confirmed(transaction_id)
         return confirmed
 

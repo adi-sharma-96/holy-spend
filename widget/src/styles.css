@@ -5104,3 +5104,30 @@ details.data-footnote summary {
 .tracker-details > div {
   margin-top: .6rem;
 }
+
+.receipt-choices {
+  padding: 14px;
+  overflow-wrap: anywhere;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.receipt-choices > p { font-size: 0.875rem; }
+.receipt-choice, .receipt-choices details {
+  padding-top: 10px;
+  border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+}
+.receipt-choices select { display: block; width: 100%; margin-top: 6px; }
+.receipt-choices label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  font-size: 0.875rem;
+}
+.receipt-choices input[type=checkbox] {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 0;
+}

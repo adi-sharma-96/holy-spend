@@ -115,6 +115,8 @@ from app.receipt_details import MissingReceiptDetails, require_receipt_details
 from app.receipt_downloads import RemoteReceiptDownloader
 from app.receipt_extraction import ReceiptCommitRequest, ReceiptCommitResult
 from app.receipt_files import ALLOWED_RECEIPT_TYPES, ReceiptFileService, ReceiptRepository
+from app.receipt_learning import Choice, MemoryChange, candidates, change_memory, inspect_memory, scope
+from app.receipt_learning import resolve as resolve_product
 from app.receipt_normalization import normalize_receipt_savings
 from app.receipt_recovery import CleanupAttempt, ReceiptRecoveryRepository
 from app.receipt_workflows import (
@@ -310,6 +312,9 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
             "and acknowledged warnings. Keep wallet events separate. For batches register attachments via "
             "start_receipt_batch and mark each extracting via record_receipt_progress before saving its draft. "
             "Resume with get_receipt_batch, retry only incomplete files. Never ask for IDs. "
+            "Summarize date, merchant, total, matched count. Ask once across all drafts about exceptions only. "
+            "Offer Other or Unknown per line. Never treat payment approval as permission to remember. "
+            "Email imports stay drafts until reviewed. Never use a product answer to approve a purchase. "
             "For inbox imports, check_emails_processed before claiming each new message with "
             "claim_email_for_processing. Record outcomes with record_email_processed. "
             "Use get_nutrition_summary for reports and get_nutrition_queue for enrichment. "
@@ -526,6 +531,8 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
             with user_transaction(principal.user_id) as conn:
                 service = ExpenseApplicationService(conn, principal.user_id, settings)
                 snapshot = service.get_expense(transaction_id)
+                if snapshot.transaction.status == "confirmed":
+                    snapshot.product_review = inspect_memory(conn, principal.user_id, snapshot.transaction)
                 if include_catalogue_evidence:
                     snapshot.catalogue_evidence = service.catalogue_evidence(snapshot.transaction)
                 return snapshot
@@ -756,16 +763,20 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
         title="Decide product review",
         description=(
             "Use this when the owner has inspected the evidence and preview. "
-            "Confirm, reject or defer the reviewed revision with a stable operation ID."
+            "Confirm, reject or defer a revision. Forget or restore only an explicitly selected store event."
         ),
         annotations=ToolAnnotations(
             readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False
         ),
     )
-    def decide_product_review(request: ReviewDecisionRequest) -> ReviewDecisionResult:
+    def decide_product_review(request: ReviewDecisionRequest | MemoryChange) -> ReviewDecisionResult:
         def action() -> ReviewDecisionResult:
             principal = resolver.resolve()
             with user_transaction(principal.user_id) as conn:
+                if isinstance(request, MemoryChange):
+                    replay = change_memory(conn, principal.user_id, request)
+                    return ReviewDecisionResult(operation_id=request.operation_id, decision=request.decision,
+                                                affected_count=1, idempotent_replay=replay)
                 return ProductReviewRepository(conn, principal.user_id).decide(request)
 
         return _safe(action)
@@ -805,7 +816,11 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
         def action() -> SearchKnownItemsResponse:
             principal = resolver.resolve()
             with user_transaction(principal.user_id) as conn:
-                return DashboardRepository(conn, principal.user_id).search_known_items(request)
+                result = DashboardRepository(conn, principal.user_id).search_known_items(request)
+                if request.merchant_name_raw:
+                    history = candidates(conn, principal.user_id, scope(request.model_dump()))
+                    result.product_review = resolve_product({"id": "query", "raw_name": request.query}, history)
+                return result
 
         return _safe(action)
 
@@ -1219,7 +1234,18 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
         def action() -> BatchRecord:
             principal = resolver.resolve()
             with user_transaction(principal.user_id) as conn:
-                return ReceiptWorkflowRepository(conn, principal.user_id).get(batch_id)
+                batch = ReceiptWorkflowRepository(conn, principal.user_id).get(batch_id)
+                service = ExpenseApplicationService(conn, principal.user_id, settings)
+                for tx_id in dict.fromkeys(a.transaction_id for a in batch.attachments if a.transaction_id):
+                    snapshot = service.get_expense(tx_id)
+                    if snapshot.product_review:
+                        tx = snapshot.transaction
+                        batch.product_reviews.append({
+                            "transaction_id": tx.id, "merchant": tx.merchant_name_raw,
+                            "date": tx.transaction_date, "currency": tx.currency, "total": tx.total_amount,
+                            "revision": tx.updated_at, **snapshot.product_review,
+                        })
+                return batch
 
         return _safe(action)
 
@@ -1238,6 +1264,8 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
         attachment_id: UUID,
         expected_revision: datetime,
         acknowledged_warning_digest: str | None = None,
+        review_token: str | None = None,
+        choices: list[Choice] | None = None,
     ) -> ExpenseSnapshot:
         def action() -> ExpenseSnapshot:
             principal = resolver.resolve()
@@ -1245,7 +1273,8 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
                 workflow = ReceiptWorkflowRepository(conn, principal.user_id)
                 transaction_id = workflow.authorized_transaction(batch_id, attachment_id)
                 service = ExpenseApplicationService(conn, principal.user_id, settings)
-                service.confirm(transaction_id, True, expected_revision, acknowledged_warning_digest)
+                service.confirm(transaction_id, True, expected_revision, acknowledged_warning_digest,
+                                review_token, choices)
                 return service.get_expense(transaction_id)
 
         return _safe(action)
@@ -1394,14 +1423,15 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
         title="Capture a routine receipt",
         description=(
             "Use this when saving one clear original purchase. Submit file and facts once. "
-            "Returns a draft for approval unless standing owner consent permits clean confirmation. "
+            "Ask once across drafts for unresolved products. Use draft_only when requested. "
+            "Return a draft unless existing consent permits a clean confirmation. "
             "For uncertain, revised, refund, batch or draft-only requests use create_receipt_draft_from_file."
         ),
         annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=True),
         meta={"openai/fileParams": ["file"]},
     )
     def capture_receipt(file: OpenAIFileInput, receipt: RoutineReceipt) -> ReceiptCommitResult:
-        return save_file(file, receipt.draft(), routine=True)
+        return save_file(file, receipt.draft(), routine=True, draft_only=receipt.draft_only)
 
     @server.tool(
         title="Create receipt draft from file",
@@ -1440,7 +1470,7 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
         file: OpenAIFileInput, draft: ExpenseDraftInput, batch_id: UUID | None = None,
         attachment_id: UUID | None = None, operation_id: str | None = None,
         allow_distinct_purchase: bool = False, distinct_decision_source: str | None = None,
-        *, routine: bool = False,
+        *, routine: bool = False, draft_only: bool = False,
     ) -> ReceiptCommitResult:
         def action() -> CallToolResult:
             principal = resolver.resolve()
@@ -1595,8 +1625,10 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
                     tx_id = result.expense.transaction.id
                     refreshed_validation = saga._validation_result(tx_id, persist=not result.idempotent_replay)
                     revision = refreshed_validation.reviewed_revision
+                    review = saga.application.get_expense(tx_id).product_review if routine else None
                     if (
-                        routine and not result.idempotent_replay and not result.exact_file_duplicate
+                        routine and not draft_only and review and review["clean"]
+                        and not result.idempotent_replay and not result.exact_file_duplicate
                         and revision is not None and settings.routine_receipt_auto_confirm_owner == principal.user_id
                         and server.authenticated_owner(principal.user_id)
                         and refreshed_validation.confirmation_eligible and not refreshed_validation.warning_digest
@@ -1611,7 +1643,7 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
                             for item in draft.items
                         )
                     ):
-                        saga.application.confirm_routine_receipt(tx_id, revision)
+                        saga.application.confirm_routine_receipt(tx_id, revision, review["token"])
                         refreshed_validation = saga._validation_result(tx_id, persist=False)
                     result = result.model_copy(
                         update={
@@ -1791,7 +1823,11 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
         title="Confirm expense",
         description=(
             "Use this when validation has no blocking issues and the user explicitly approved converting the draft "
-            "into a confirmed expense."
+            "into a confirmed expense. Group unresolved product questions across receipts once, show the affected "
+            "lines, Other (edit) and Unknown. Send the current product_review token as review_token. "
+            "For a new spelling use catalogue anchor_id and anchor_revision or an owner-supplied new_product. "
+            "Save the current complete answer list with explicit_approval=false to resume later without learning. "
+            "Return the answers with approval. Remember only on separate explicit request."
         ),
         annotations=ToolAnnotations(
             readOnlyHint=False,
@@ -1805,12 +1841,17 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
         explicit_approval: bool,
         expected_revision: datetime | None = None,
         acknowledged_warning_digest: str | None = None,
+        review_token: str | None = None,
+        choices: list[Choice] | None = None,
     ) -> ExpenseSnapshot:
         def action() -> ExpenseSnapshot:
             principal = resolver.resolve()
             with user_transaction(principal.user_id) as conn:
                 service = ExpenseApplicationService(conn, principal.user_id, settings)
-                service.confirm(transaction_id, explicit_approval, expected_revision, acknowledged_warning_digest)
+                if not explicit_approval and review_token and choices is not None:
+                    return service.save_review(transaction_id,expected_revision,review_token,choices)
+                service.confirm(transaction_id, explicit_approval, expected_revision, acknowledged_warning_digest,
+                                review_token, choices)
                 return service.get_expense(transaction_id)
 
         return _safe(action)

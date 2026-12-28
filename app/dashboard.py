@@ -1355,7 +1355,7 @@ class DashboardRepository:
               and t.transaction_type = 'expense'
               and i.normalized_name is not null
               and i.normalized_name ilike %(pattern)s escape '\\'
-            group by lower(i.normalized_name), i.brand
+            group by lower(i.normalized_name), i.brand, i.product_identity_key, i.variant_id
             order by count(*) desc, max(t.transaction_date) desc
             limit %(limit)s
             """,
@@ -1367,6 +1367,8 @@ class DashboardRepository:
         ).fetchall()
         items = [
             KnownItemMatch(
+                product_identity_key=row.get("product_identity_key"),
+                identity_source=((row.get("field_provenance") or {}).get("identity") or {}).get("source"),
                 display_name=resolve(row).label,
                 normalized_name=row["normalized_name"],
                 brand=row["brand"],

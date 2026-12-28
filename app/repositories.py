@@ -936,15 +936,6 @@ class TransactionRepository:
         self.clear_validation_issues(transaction_id)
         self.add_audit_event("transaction", transaction_id, "updated", {"fields": list(updates)})
         updated = self.get_transaction(transaction_id)
-        if (
-            current.status == TransactionStatus.CONFIRMED
-            and {
-                "merchant_name_raw",
-                "merchant_name_normalized",
-            }
-            & updates.keys()
-        ):
-            self.write_aliases_from_confirmed_items(transaction_id)
         return updated
 
     def add_item(self, transaction_id: UUID, payload: TransactionItemCreate) -> TransactionItem:
@@ -1160,11 +1151,6 @@ class TransactionRepository:
         self.clear_validation_issues(transaction_id)
         self.add_audit_event("transaction_item", item_id, "updated", {"transaction_id": str(transaction_id)})
         updated = self.get_item(transaction_id, item_id)
-        if transaction.status == TransactionStatus.CONFIRMED and (
-            {"raw_name", "interpreted_name", "normalized_name", "category_id", "concept_id", "variant_id"}
-            & updates.keys()
-        ):
-            self.write_alias_for_confirmed_item(transaction, updated)
         return updated
 
     def delete_item(self, transaction_id: UUID, item_id: UUID) -> None:
@@ -1271,8 +1257,6 @@ class TransactionRepository:
         )
         if result.rowcount == 0:
             raise NotFoundError("Transaction not found")
-        if not standing:
-            self.write_aliases_from_confirmed_items(transaction_id)
         self.add_audit_event("transaction", transaction_id, "confirmed", {
             "approval": "routine_receipt_owner_config" if standing else "explicit",
         })
@@ -1575,7 +1559,13 @@ class TransactionRepository:
     def list_items(self, transaction_id: UUID) -> list[TransactionItem]:
         rows = self.conn.execute(
             """
-            select i.id, i.raw_name, i.interpreted_name, i.normalized_name,
+            select array(select t.slug from transaction_item_themes it
+                         join themes t on t.id=it.theme_id
+                         where it.item_id=i.id and it.user_id=i.user_id order by t.slug) as theme_slugs,
+                   array(select v.stable_key from transaction_item_facets f
+                         join taxonomy_facet_values v on v.id=f.facet_value_id
+                         where f.item_id=i.id and f.user_id=i.user_id order by v.stable_key) as facet_value_keys,
+                   i.id, i.raw_name, i.interpreted_name, i.normalized_name,
                    i.concept_id, i.variant_id, pc.canonical_name as concept_name,
                    pv.canonical_name as variant_name, i.brand, pv.size_text,
                    i.category_id, c.slug as category_slug,
@@ -1623,8 +1613,6 @@ class TransactionRepository:
                 **row,
                 stored_evidence_empty=row.get("field_provenance") == {},
                 display_name=product.label, display_conflicts=product.conflicts,
-                theme_slugs=self.theme_slugs_for_item(row["id"]),
-                facet_value_keys=self.facet_value_keys_for_item(row["id"]),
             )
             for row in rows
             for product in [resolve(row)]
@@ -1829,76 +1817,4 @@ class TransactionRepository:
                 "action": action,
                 "metadata": Jsonb(metadata),
             },
-        )
-
-    def write_aliases_from_confirmed_items(self, transaction_id: UUID) -> None:
-        transaction = self.get_transaction(transaction_id)
-        for item in transaction.items:
-            self.write_alias_for_confirmed_item(transaction, item)
-
-    def write_alias_for_confirmed_item(
-        self,
-        transaction: TransactionDetail,
-        item: TransactionItem,
-    ) -> None:
-        if item.taxonomy_node_key == "unclassified.needs_review" or item.classification_review_status == "needs_review":
-            return
-        source_name = item.raw_name or item.interpreted_name or item.normalized_name
-        if not source_name:
-            return
-        # AliasResolveItem supplies only raw text. Reserve brand-aware
-        # deduplication for comparisons where the brand is known.
-        normalized = normalize_lookup_text(source_name)
-        params = {
-            "user_id": self.user_id,
-            "raw_name": normalized,
-            "category_id": item.category_id,
-            "taxonomy_node_id": item.taxonomy_node_id,
-            "concept_id": item.concept_id,
-            "variant_id": item.variant_id,
-        }
-        if transaction.merchant_name_normalized:
-            self.conn.execute(
-                """
-                insert into user_product_aliases (
-                    user_id, merchant_normalized, raw_name_normalized, category_id, taxonomy_node_id,
-                    concept_id, variant_id, source, confirmed_count
-                )
-                values (
-                    %(user_id)s, %(merchant)s, %(raw_name)s, %(category_id)s, %(taxonomy_node_id)s,
-                    %(concept_id)s, %(variant_id)s, 'user_merchant', 1
-                )
-                on conflict (user_id, merchant_normalized, raw_name_normalized)
-                where merchant_id is null and merchant_normalized is not null
-                do update set
-                    category_id = excluded.category_id,
-                    taxonomy_node_id = excluded.taxonomy_node_id,
-                    concept_id = excluded.concept_id,
-                    variant_id = excluded.variant_id,
-                    confirmed_count = user_product_aliases.confirmed_count + 1,
-                    updated_at = now()
-                """,
-                {**params, "merchant": transaction.merchant_name_normalized},
-            )
-        self.conn.execute(
-            """
-            insert into user_product_aliases (
-                user_id, raw_name_normalized, category_id, taxonomy_node_id, concept_id, variant_id,
-                source, confirmed_count
-            )
-            values (
-                %(user_id)s, %(raw_name)s, %(category_id)s, %(taxonomy_node_id)s, %(concept_id)s,
-                %(variant_id)s, 'user_global', 1
-            )
-            on conflict (user_id, raw_name_normalized)
-            where merchant_id is null and merchant_normalized is null
-            do update set
-                category_id = excluded.category_id,
-                taxonomy_node_id = excluded.taxonomy_node_id,
-                concept_id = excluded.concept_id,
-                variant_id = excluded.variant_id,
-                confirmed_count = user_product_aliases.confirmed_count + 1,
-                updated_at = now()
-            """,
-            params,
         )

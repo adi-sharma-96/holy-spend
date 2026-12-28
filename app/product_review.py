@@ -15,6 +15,7 @@ from app.catalogue import resolve
 from app.errors import ConflictError, NotFoundError
 from app.nutrition_identity import nutrition_identity_key
 from app.product_evidence import ItemEvidence, readiness_reasons
+from app.receipt_learning import dependent_reviews, owner_lock
 from app.repeat_products import check_aliases, match_repeats
 from app.repositories import TaxonomyRepository, _normalized_price_fields
 
@@ -154,7 +155,8 @@ class ProductReviewRepository:
     def queue(self, *, limit: int = 50, include_suppressed: bool = False) -> list[dict[str, Any]]:
         rows = self.conn.execute(
             """
-            select pv.canonical_name as variant_name,
+            select t.merchant_name_raw,t.provider_key,t.purchase_channel,t.source_type,
+                   pv.canonical_name as variant_name,
                    i.id, i.item_role, i.raw_name, i.normalized_name, i.brand, i.product_identity_key,
                    i.product_type_key, i.field_provenance, i.evidence_revision,
                    i.quantity, i.unit, i.package_value, i.package_unit,
@@ -185,6 +187,7 @@ class ProductReviewRepository:
             """,
             {"user_id": self.user_id},
         ).fetchall()
+        affected = dependent_reviews(self.conn,self.user_id,rows)
         results = []
         check_aliases(self.conn, self.user_id, rows)
         statuses: dict[str, list[str]] = {}
@@ -205,6 +208,8 @@ class ProductReviewRepository:
             row["nutrition_status"] = matches[0] if len(matches) == 1 else None
             if len(matches) > 1 or row["nutrition_status"] in {"no_match", "error"}:
                 reasons.append("nutrition_match_needs_review")
+            if row["id"] in affected:
+                reasons.append("store_match_needs_review")
             if row["alias_targets"] > 1:
                 reasons.append("conflicting_aliases")
             if not reasons:
@@ -356,6 +361,7 @@ class ProductReviewRepository:
         )
 
     def decide(self, request: ReviewDecisionRequest) -> ReviewDecisionResult:
+        owner_lock(self.conn,self.user_id)
         request_hash = _request_hash(request)
         self.conn.execute(
             "select pg_advisory_xact_lock(hashtextextended(%(key)s, 0))",
@@ -434,6 +440,7 @@ class ProductReviewRepository:
                                     affected_count=len(rows))
 
     def reverse(self, request: ReviewReverseRequest) -> ReviewDecisionResult:
+        owner_lock(self.conn,self.user_id)
         request_hash = _request_hash(request)
         self.conn.execute(
             "select pg_advisory_xact_lock(hashtextextended(%(key)s, 0))",

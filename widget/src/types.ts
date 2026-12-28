@@ -114,6 +114,16 @@ export type ExpenseTransaction = {
 };
 
 export type ExpenseSnapshot = {
+  product_review?: {
+    answers?: Array<{item_id:string; anchor_id:string|null; anchor_revision?:number; new_product?:string; remember:boolean; reject?:boolean}>;
+    catalogue?: Array<{anchor_id:string;anchor_revision:number;label:string}>;
+    token: string;
+    lines: Array<{
+      item_id: string; raw?: string; state: string; reason: string;
+      proposed?: {label: string; basis: string};
+      options: Array<{anchor_id: string; anchor_revision?:number; label: string; basis: string}>;
+    }>;
+  } | null;
   transaction: ExpenseTransaction;
   receipt?: {
     receipt: { id: string; transaction_id: string };

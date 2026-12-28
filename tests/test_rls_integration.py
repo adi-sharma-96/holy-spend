@@ -283,7 +283,7 @@ def test_analytics_excludes_drafts_and_other_users(
     assert result.rows[0].metrics["purchase_count"] == 1
 
 
-def test_aliases_are_learned_on_confirmation_not_draft(
+def test_expense_approval_never_teaches_aliases(
     admin_conn: Any,
     runtime_conn: Any,
     seeded_transactions: tuple[UUID, UUID],
@@ -328,7 +328,7 @@ def test_aliases_are_learned_on_confirmation_not_draft(
         ).fetchone()
 
     assert before == 0
-    assert after["confirmed_count"] == 1
+    assert after is None
 
 
 def test_pooled_connections_do_not_retain_current_user_id() -> None:
@@ -589,3 +589,93 @@ def test_specific_product_backfill_uses_receipt_evidence_and_preserves_reviews(
         ).fetchall()
         assert {r["id"]: (r["stable_key"], r["quantity"], r["line_total_amount"]) for r in rows} == expected
         admin_conn.commit()
+
+
+def test_store_decisions_are_owner_bound_and_reversible(
+    admin_conn: Any, runtime_conn: Any, seeded_transactions: tuple[UUID, UUID],
+) -> None:
+    from uuid import uuid4
+
+    from app.receipt_learning import MemoryChange, change_memory
+
+    tx_a, tx_b = seeded_transactions
+    items = []
+    for owner, tx in ((USER_A, tx_a), (USER_B, tx_b)):
+        items.append(admin_conn.execute("""
+            insert into transaction_items(user_id,transaction_id,raw_name,line_total_amount,taxonomy_node_id)
+            select %s,%s,'SKU',11,id from taxonomy_nodes where stable_key='unclassified.needs_review'
+            returning id
+        """, (owner, tx)).fetchone()["id"])
+    admin_conn.commit()
+    with runtime_conn.transaction(force_rollback=True):
+        set_local_user(runtime_conn, USER_A)
+        sql = """
+            insert into receipt_choices(user_id,item_id,evidence_revision,anchor_id,anchor_revision,
+                scope,raw_name,lookup_key,target,decision,preview)
+            values (%s,%s,1,%s,1,'[]','SKU','sku','test','remember','test') returning id
+        """
+        with pytest.raises(psycopg.errors.InsufficientPrivilege), runtime_conn.transaction():
+            runtime_conn.execute(sql, (USER_A, items[0], items[1]))
+        event = runtime_conn.execute(sql, (USER_A, items[0], items[0])).fetchone()["id"]
+        undo = MemoryChange(operation_id=uuid4(), event_id=event, decision="forget")
+        assert not change_memory(runtime_conn, USER_A, undo)
+        assert change_memory(runtime_conn, USER_A, undo)
+        restore = MemoryChange(operation_id=uuid4(), event_id=undo.operation_id, decision="restore")
+        assert not change_memory(runtime_conn, USER_A, restore)
+        assert runtime_conn.execute("select count(*) n from receipt_choices").fetchone()["n"] == 3
+        set_local_user(runtime_conn, USER_B)
+        assert not runtime_conn.execute("select * from receipt_choices").fetchall()
+        assert not runtime_conn.execute(
+            "select has_table_privilege('expense_tracker_reader','receipt_choices','select') allowed"
+        ).fetchone()["allowed"]
+
+
+def test_repeat_requires_separate_remember(
+    admin_conn: Any, runtime_conn: Any, seeded_transactions: tuple[UUID, UUID],
+) -> None:
+    from app.receipt_learning import Choice, preview, record
+
+    source, _ = seeded_transactions
+    second = seed_transaction(admin_conn, USER_A, "11.00")
+    third = seed_transaction(admin_conn, USER_A, "11.00")
+    for tx in (source, second, third):
+        admin_conn.execute("update transactions set merchant_name_raw='Test Mart' where id=%s", (tx,))
+        admin_conn.execute("""
+            insert into transaction_items(user_id,transaction_id,raw_name,line_total_amount,taxonomy_node_id,
+              product_identity_key,product_type_key,brand,package_value,package_unit,field_provenance)
+            select %s,%s,'TEST MILK',11,id,%s,'milk','Farm',1,'L',%s::jsonb
+            from taxonomy_nodes where stable_key='food_dining.groceries.dairy_eggs.milk.cows_milk.fresh_milk'
+        """, (USER_A, tx, 'farm-milk' if tx == source else None,
+              '{"identity":{"source":"user_confirmed"},"package_size":{"source":"observed_receipt"}}'
+              if tx == source else '{"package_size":{"source":"observed_receipt"}}'))
+    admin_conn.commit()
+    for remember in (False, True):
+        with runtime_conn.transaction(force_rollback=True):
+            set_local_user(runtime_conn, USER_A)
+            repository = TransactionRepository(runtime_conn, USER_A)
+            anchor = repository.confirm_transaction(source).items[0]
+            draft = repository.get_transaction(second)
+            review = preview(runtime_conn, USER_A, draft)
+            assert review["lines"][0]["state"] == "suggested"
+            assert preview(runtime_conn, USER_A, draft, lock=True)["token"] == review["token"]
+            confirmed = repository.confirm_transaction(second)
+            record(runtime_conn, USER_A, confirmed, review, [
+                Choice(item_id=draft.items[0].id, anchor_id=anchor.id, remember=remember)
+            ])
+            repeat = preview(runtime_conn, USER_A, repository.get_transaction(third))
+            assert repeat["clean"] == remember, repeat
+            assert repository.get_transaction(second).items[0].product_identity_key is None
+
+
+def test_receipt_storage_controls(
+    admin_conn: Any, runtime_conn: Any, seeded_transactions: tuple[UUID, UUID],
+) -> None:
+    from scripts.receipt_controls import exercise
+
+    with runtime_conn.transaction(force_rollback=True):
+        set_local_user(runtime_conn, USER_A)
+        report = exercise(admin_conn, runtime_conn, USER_A)
+        assert report["strong_correct"] and not report["strong_incorrect"]
+        print(report)
+        set_local_user(runtime_conn, USER_B)
+        assert not runtime_conn.execute("select * from receipt_review_progress").fetchall()

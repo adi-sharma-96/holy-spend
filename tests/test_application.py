@@ -1,6 +1,7 @@
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, cast
+from unittest.mock import patch
 from uuid import UUID
 
 import pytest
@@ -114,7 +115,10 @@ def test_idempotent_replay_returns_original_transaction_without_mutating() -> No
     application.transactions = cast(Any, replay)
     application.receipts = cast(Any, NoReceiptRepository())
 
-    result = application.save_draft(payload)
+    # A replay reads the latest draft answers even when the receipt has no lines.
+    with patch("app.receipt_learning.progress", return_value={}) as progress:
+        result = application.save_draft(payload)
+    progress.assert_called_once_with(application.conn, USER_ID, TRANSACTION_ID)
 
     assert result.idempotent_replay is True
     assert result.expense.transaction.id == TRANSACTION_ID

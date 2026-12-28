@@ -66,6 +66,9 @@ def measurement_fields(row: dict[str, Any]) -> tuple[str, ...]:
 
 
 def _candidate(row: dict[str, Any]) -> str | None:
+    # A receipt decision must pass the independent P1 price gates.
+    if str(((row.get("field_provenance") or {}).get("identity") or {}).get("source_ref") or "").startswith("choice:"):
+        return None
     key = row.get("taxonomy_key") or ""
     brand = product_text(row.get("brand"))
     name = product_text(row.get("normalized_name"), brand)

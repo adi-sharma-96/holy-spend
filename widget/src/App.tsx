@@ -1,3 +1,4 @@
+import { ReceiptChoices, type Answers } from "./components/ReceiptChoices";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   callTool,
@@ -200,6 +201,12 @@ export function App() {
   const [issues, setIssues] = useState<
     Array<{ severity: string; code: string; message: string }>
   >([]);
+  const [answers, setAnswers] = useState<Answers>({});
+  const productReview = expense?.transaction.status === "draft" ? expense.product_review : null;
+  useEffect(() => {
+    setAnswers(Object.fromEntries((productReview?.answers ?? []).map(({item_id, ...answer}) => [item_id,answer])));
+    setApproved(false);
+  }, [productReview?.token]);
   const [approved, setApproved] = useState(false);
   const [reviewedRevision, setReviewedRevision] = useState<string>();
   const [warningDigest, setWarningDigest] = useState<string>();
@@ -426,7 +433,11 @@ export function App() {
       const result = await callTool("get_expense", { transaction_id: transactionId });
       const next = expenseFromResult(result);
       if (!next) throw new Error("The expense tracker returned an empty transaction response.");
-      applyExpense(next);
+      const previous = expenseRef.current;
+      if (previous?.transaction.id !== next.transaction.id ||
+          previous.transaction.updated_at !== next.transaction.updated_at ||
+          previous.product_review?.token !== next.product_review?.token ||
+          previous.transaction.status !== next.transaction.status) applyExpense(next);
       return next;
     } catch (caught) {
       setExpenseStatus("error");
@@ -665,8 +676,24 @@ export function App() {
     return saveDraftFor(form);
   }
 
+  async function saveAnswers() {
+    if (!expense || !productReview) return;
+    const result = await run("Saving product answers", () => callTool("confirm_expense", {
+      transaction_id:expense.transaction.id, explicit_approval:false,
+      expected_revision:expense.transaction.updated_at, review_token:productReview.token,
+      choices:Object.entries(answers).map(([item_id,answer])=>({item_id,...answer})),
+    }));
+    const next = result && expenseFromResult(result);
+    if (next && next.transaction.id === expenseRef.current?.transaction.id) {
+      setExpense(next);
+      expenseRef.current=next;
+      setNotice("Answers saved. The expense is still a draft.");
+    }
+  }
+
   async function validateDraft() {
-    const saved = await saveDraft();
+    const saved = expense && productReview && JSON.stringify(draftFromSnapshot(expense)) === JSON.stringify(form)
+      ? expense : await saveDraft();
     if (!saved) return;
     const result = await run("Validating expense", () =>
       callTool("validate_expense", { transaction_id: saved.transaction.id }),
@@ -700,6 +727,10 @@ export function App() {
         explicit_approval: true,
         expected_revision: reviewedRevision,
         acknowledged_warning_digest: warningDigest,
+        ...(productReview && {
+          review_token: productReview.token,
+          choices: Object.entries(answers).map(([item_id, answer]) => ({item_id, ...answer})),
+        }),
       }),
     );
     if (!result) return;
@@ -1066,6 +1097,13 @@ export function App() {
           <LoadingOverview />
         )
       ) : isEditor ? (
+        <>
+        {productReview && productReview.lines.length > 0 && (
+          <div>
+            <ReceiptChoices productReview={productReview} answers={answers} setAnswers={setAnswers} />
+            <button type="button" disabled={!!busy} onClick={() => void saveAnswers()}>Save review progress</button>
+          </div>
+        )}
         <ExpenseEditor
           form={form}
           snapshot={expense}
@@ -1094,6 +1132,7 @@ export function App() {
           onCorrect={correctConfirmed}
           onDiscard={deleteCurrent}
         />
+        </>
       ) : isDetail && activeExpenseMatches && expense ? (
         <TransactionDetail
           snapshot={expense}

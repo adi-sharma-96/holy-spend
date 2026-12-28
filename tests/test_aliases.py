@@ -139,20 +139,6 @@ def test_alias_falls_back_to_user_global_then_unresolved() -> None:
     assert unresolved_result[0].source is None
 
 
-def test_confirmed_item_learning_writes_merchant_and_user_global_aliases() -> None:
-    conn = RecordingConn()
-    TransactionRepository(conn, USER_ID).write_alias_for_confirmed_item(transaction(), item())
-
-    assert len(conn.calls) == 2
-    merchant_sql, merchant_params = conn.calls[0]
-    global_sql, global_params = conn.calls[1]
-    assert "'user_merchant'" in merchant_sql
-    assert "'user_global'" in global_sql
-    assert merchant_params["raw_name"] == "milk 2%"
-    assert global_params["concept_id"] == CONCEPT_ID
-    assert global_params["variant_id"] == VARIANT_ID
-
-
 class ConfirmationTrackingRepository(TransactionRepository):
     def __init__(self, status: str) -> None:
         super().__init__(RecordingConn(), USER_ID)
@@ -176,14 +162,14 @@ class ConfirmationTrackingRepository(TransactionRepository):
         return None
 
 
-def test_alias_learning_occurs_on_first_confirmation_only() -> None:
+def test_confirmation_does_not_authorize_alias_learning() -> None:
     draft_repo = ConfirmationTrackingRepository("draft")
     confirmed_repo = ConfirmationTrackingRepository("confirmed")
 
     draft_repo.confirm_transaction(TRANSACTION_ID)
     confirmed_repo.confirm_transaction(TRANSACTION_ID)
 
-    assert draft_repo.alias_writes == 1
+    assert draft_repo.alias_writes == 0
     assert confirmed_repo.alias_writes == 0
 
 def test_conflicting_equivalent_aliases_are_unresolved() -> None:
@@ -206,16 +192,13 @@ def test_lossy_legacy_alias_cannot_supply_missing_variant_evidence() -> None:
 
 def test_alias_round_trip_preserves_repeated_tokens() -> None:
     for raw in ("Farm Farm Milk 1L", "Farm Farm Milk+ 1L"):
-        writes = RecordingConn()
-        TransactionRepository(writes, USER_ID).write_alias_for_confirmed_item(
-            transaction(), item().model_copy(update={"brand": "Farm", "raw_name": raw})
-        )
-        for _, params in writes.calls:
-            alias = dict(alias_row("user_global", "dairy"), raw_name_normalized=params["raw_name"])
-            repo = TransactionRepository(AliasLookupConn(None, alias), USER_ID)
-            exact, equivalent, different = repo.resolve_aliases(None, [
-                AliasResolveItem(raw_name=name)
-                for name in (raw, raw.replace("1L", "1000 mL"), raw.removeprefix("Farm "))
-            ])
-            assert exact.variant_id == equivalent.variant_id == VARIANT_ID
-            assert different.unresolved
+        from app.normalization import normalize_lookup_text
+
+        alias = dict(alias_row("user_global", "dairy"), raw_name_normalized=normalize_lookup_text(raw))
+        repo = TransactionRepository(AliasLookupConn(None, alias), USER_ID)
+        exact, equivalent, different = repo.resolve_aliases(None, [
+            AliasResolveItem(raw_name=name)
+            for name in (raw, raw.replace("1L", "1000 mL"), raw.removeprefix("Farm "))
+        ])
+        assert exact.variant_id == equivalent.variant_id == VARIANT_ID
+        assert different.unresolved

@@ -78,6 +78,7 @@ class AttachmentRecord(BaseModel):
 
 
 class BatchRecord(BaseModel):
+    product_reviews: list[dict[str, Any]] = Field(default_factory=list)
     id: UUID
     client_batch_id: str
     authorization_source: str

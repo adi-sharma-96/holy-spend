@@ -42,6 +42,7 @@ class ReceiptLine(BaseModel):
 
 
 class RoutineReceipt(BaseModel):
+    draft_only: bool = False
     model_config = ConfigDict(extra="forbid")
 
     merchant_name_raw: str = Field(min_length=1)
@@ -62,7 +63,7 @@ class RoutineReceipt(BaseModel):
 
     def draft(self) -> ExpenseDraftInput:
         return ExpenseDraftInput.model_validate({
-            **self.model_dump(exclude={"items", "receipt_number"}),
+            **self.model_dump(exclude={"items", "receipt_number", "draft_only"}),
             "source_type": "receipt", "ingestion_method": "receipt",
             "merchant_name_normalized": normalize_lookup_text(self.merchant_name_raw),
             "receipt": {"receipt_number": self.receipt_number},

@@ -211,6 +211,12 @@ $$;
 do $$
 begin
     if to_regprocedure('app.current_user_id()') is not null then
+        if to_regclass('public.receipt_review_progress') is not null then
+            grant select, insert, update on public.receipt_review_progress to expense_app;
+        end if;
+        if to_regclass('public.receipt_choices') is not null then
+            grant select, insert on public.receipt_choices to expense_app;
+        end if;
         grant execute on function app.current_user_id() to expense_app;
     end if;
 

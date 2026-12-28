@@ -133,6 +133,7 @@ class CatalogueEvidence(BaseModel):
 
 
 class ExpenseSnapshot(BaseModel):
+    product_review: dict[str, Any] | None = None
     catalogue_evidence: list[CatalogueEvidence] | None = None
     transaction: TransactionDetail
     receipt: ReceiptSnapshot | None = None
@@ -522,6 +523,8 @@ class ItemPriceSeries(BaseModel):
 
 
 class KnownItemMatch(BaseModel):
+    product_identity_key: str | None = None
+    identity_source: str | None = None
     display_name: str | None = None
     normalized_name: str
     brand: str | None
@@ -533,6 +536,10 @@ class KnownItemMatch(BaseModel):
 
 
 class SearchKnownItemsRequest(BaseModel):
+    merchant_name_raw: str | None = None
+    purchase_channel: str = "unknown"
+    source_type: str = "receipt"
+    provider_key: str | None = None
     model_config = ConfigDict(extra="forbid")
 
     query: str = Field(min_length=2, max_length=200)
@@ -540,6 +547,7 @@ class SearchKnownItemsRequest(BaseModel):
 
 
 class SearchKnownItemsResponse(BaseModel):
+    product_review: dict[str, Any] | None = None
     query: str
     items: list[KnownItemMatch]
 

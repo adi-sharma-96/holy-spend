@@ -711,14 +711,13 @@ def test_routine_capture(
             assert pending_count() == 0
             first = await capture()
             tx = first["expense"]["transaction"]
-            assert tx["status"] == ("confirmed" if auto else "draft")
+            # A category alone is not a strong product match even with standing consent.
+            assert tx["status"] == "draft"
+            assert not first["expense"]["product_review"]["clean"]
             assert tx["items"][0]["taxonomy_node_key"] == LEAF
-            if auto:
-                assert tx["items"][0]["classification_review_status"] == "suggested"
-            else:
-                confirm = {"transaction_id": tx["id"], "explicit_approval": True,
-                           "expected_revision": first["validation"]["reviewed_revision"]}
-                assert not (await session.call_tool("confirm_expense", arguments=confirm)).isError
+            confirm = {"transaction_id": tx["id"], "explicit_approval": True,
+                       "expected_revision": first["validation"]["reviewed_revision"]}
+            assert not (await session.call_tool("confirm_expense", arguments=confirm)).isError
             replay = await capture()
             assert replay["idempotent_replay"] and replay["expense"]["transaction"]["id"] == tx["id"]
             assert replay["expense"]["transaction"]["status"] == "confirmed" and storage.uploads == 1
@@ -782,6 +781,41 @@ def test_routine_capture(
                     assert held["expense"]["transaction"]["status"] == "draft"
                     assert held["validation"]["warning_digest"]
                     assert "line_price_conflict" in {i["code"] for i in held["validation"]["issues"]}
+            if auto:
+                args["receipt"] = {
+                    "merchant_name_raw":"Learning Market", "transaction_date":"2026-07-01",
+                    "currency":"CAD","subtotal_amount":"10","total_amount":"10",
+                    "items":[{"raw_name":"AP PKT","product_type":"Apples","line_total_amount":"10",
+                              "package_value":"500","package_unit":"g","quantity":"1",
+                              "field_provenance":{field:{"source":"observed_receipt"}
+                                                  for field in ("package_size","package_count","product_type")}}],
+                }
+                args["file"]["file_id"]="31"
+                initial=await capture()
+                line=initial["expense"]["transaction"]["items"][0]
+                assert initial["expense"]["transaction"]["status"]=="draft"
+                approved=await session.call_tool("confirm_expense",arguments={
+                    "transaction_id":initial["expense"]["transaction"]["id"],"explicit_approval":True,
+                    "review_token":initial["expense"]["product_review"]["token"],
+                    "expected_revision":initial["validation"]["reviewed_revision"],
+                    "choices":[{"item_id":line["id"],"new_product":"Apple packet","remember":True}],
+                })
+                assert not approved.isError,approved.content
+                args["file"]["file_id"]="32"
+                args["receipt"]["transaction_date"]="2026-07-02"
+                repeated=await capture()
+                assert repeated["expense"]["transaction"]["status"]=="confirmed"
+                assert repeated["expense"]["product_review"] is None
+                args["file"]["file_id"]="33"
+                args["receipt"]["transaction_date"]="2026-07-03"
+                proof=args["receipt"]["items"][0]["field_provenance"]
+                proof["identity"]={"source":"historical_inference"}
+                assert (await capture())["expense"]["transaction"]["status"]=="draft"
+                del proof["identity"]
+                args["file"]["file_id"]="34"
+                args["receipt"]["transaction_date"]="2026-07-04"
+                args["receipt"]["items"][0].update(measured_unit="g",measured_value="250")
+                assert (await capture())["expense"]["transaction"]["status"]=="draft"
             await exercise_batch_and_email(session)
             assert not (await session.call_tool("get_receipt_document_timeline",
                                                 arguments={"transaction_id": tx["id"]})).isError
@@ -820,6 +854,17 @@ async def exercise_batch_and_email(session: ClientSession) -> None:
     assert len(set(saved)) == 2
     resumed = await call("get_receipt_batch", batch_id=batch["id"])
     assert resumed["counts"]["draft_saved"] == 2
+    reviews = {r["transaction_id"]:r for r in resumed["product_reviews"]}
+    first=reviews[saved[0]]
+    partial={"transaction_id":saved[0],"explicit_approval":False,"expected_revision":first["revision"],
+             "review_token":first["token"],"choices":[{"item_id":first["lines"][0]["item_id"],"reject":True}]}
+    for _ in range(2):
+        assert (await call("confirm_expense",**partial))["transaction"]["status"]=="draft"
+    reopened=await call("get_receipt_batch",batch_id=batch["id"])
+    reviews={r["transaction_id"]:r for r in reopened["product_reviews"]}
+    assert reviews[saved[0]]["answers"][0]["reject"] and not reviews[saved[1]]["answers"]
+    partial.update(review_token=reviews[saved[0]]["token"],choices=[])
+    assert not (await call("confirm_expense",**partial))["product_review"]["answers"]
     assert (await call("start_receipt_batch", payload=payload))["id"] == batch["id"]
     await call("record_email_processed", request={**message, "status": "drafted", "transaction_id": saved[0]})
     checked = await call("check_emails_processed", request={"message_ids": [message["message_id"]]})
