@@ -827,11 +827,11 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
     @server.tool(
         title="Get personal basket index",
         description=(
-            "Use this when the owner wants to know whether their own repeat purchases are costing more "
-            "over time. Compares confirmed products and matching repeat purchases with consistent measurement "
-            "evidence, including repeat purchases across merchants. Results include eligible and excluded "
-            "coverage, sample size, and exclusion reasons. This is a 180-day spending-weighted change "
-            "in unit prices paid, not an annualized inflation rate."
+            "Use this when comparing personal unit prices over 180 days. For My Inflation use "
+            "mode=my_inflation (same retailer and channel). For What I Paid use mode=what_i_paid "
+            "(across stores, including switches and promotions). If ambiguous explain both and default "
+            "to my_inflation. Give summary, coverage and confidence. Never report savings or annual rates. "
+            "Omitted mode retains the legacy blended index."
         ),
         annotations=ToolAnnotations(
             readOnlyHint=True,

@@ -1033,7 +1033,30 @@ export async function demoCallTool(
     });
   }
   if (name === "get_personal_basket_index") {
-    const request = args.request as { currency?: string } | undefined;
+    const request = args.request as { currency?: string; mode?: PersonalBasketIndex["mode"] } | undefined;
+    if (request?.mode) {
+      const pooled = request.mode === "what_i_paid";
+      const currency = request.currency || "CAD";
+      const early = "Farm Boy · Chain level · in store";
+      const recent = pooled ? "Fresh Foods · Chain level · online" : early;
+      const current = pooled ? "6.00" : "7.00";
+      const change = pooled ? "-25.0" : "-12.5";
+      const spend = pooled ? "14.00" : "15.00";
+      return result({
+        ...demoPersonalBasket, currency, version: 2, mode: request.mode,
+        window_start: "2026-02-01", window_end: "2026-07-30", product_count: 1,
+        total_tracked_spend: "20.00", covered_spend: spend, coverage_percent: pooled ? "70" : "75",
+        overall_delta_percent: change, confidence_reasons: ["Few products", "Single-date samples"],
+        products: [{ ...demoPersonalBasket.products[0], currency, merchant_name: null,
+          weight: "1", contribution_pp: change, delta_percent: change, current_price: current, spend_amount: spend,
+          trends: [{ scope: pooled ? "Across stores" : early, sample_size: 1, baseline: "8.00", current,
+            days: [
+              { day: "2026-05-05", quantity: "1", paid: "8.00", visits: 1, stores: [early], promotion: false },
+              { day: "2026-07-15", quantity: "1", paid: current, visits: 1, stores: [recent], promotion: true },
+            ] }],
+        }],
+      });
+    }
     return result({
       ...demoPersonalBasket,
       currency: request?.currency || demoPersonalBasket.currency,

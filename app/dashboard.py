@@ -209,6 +209,7 @@ def _basket_change(products: list[BasketProduct]) -> Decimal | None:
     total = Decimal(0)
     for product in ranked:
         weight = min(cap, remaining * product.spend_amount / spend)
+        assert product.current_price is not None and product.baseline_price is not None
         change = (product.current_price - product.baseline_price) / product.baseline_price
         total += weight * change * 100
         remaining -= weight
@@ -948,6 +949,13 @@ class DashboardRepository:
             "window_end": window_end,
             "trackable_prefixes": [f"{prefix}%" for prefix in TRACKABLE_PREFIXES],
         }
+        if request.mode:
+            from app.price_trends import build_index, read_purchases
+
+            purchases = read_purchases(self.conn, query_params, self._repeat_columns)
+            return build_index(self._resolve_price_rows(purchases, window_start), request.mode,
+                               request.currency, window_end, BASKET_HIGH_CONFIDENCE_MIN_PRODUCTS,
+                               BASKET_HIGH_CONFIDENCE_MIN_COVERAGE)
         total_row = self.conn.execute(
             """
             /* dashboard:tracked-total */

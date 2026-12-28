@@ -1,5 +1,6 @@
 import type {
   AnalyticsQueryResponse,
+  BasketMode,
   DashboardPeriod,
   ExpenseDashboard,
   ExpenseSnapshot,
@@ -69,7 +70,7 @@ export function trackerData(onExpired: () => void) {
     expense: (id: string) => read<ExpenseSnapshot>(`transactions/${encodeURIComponent(id)}`),
     merchants: (period: DashboardPeriod, currency: string) =>
       read<MerchantBreakdownResponse>("merchants", { period, currency }),
-    basket: (currency: string) => read<PersonalBasketIndex>("basket", { currency }),
+    basket: (currency: string, mode?: BasketMode) => read<PersonalBasketIndex>("basket", { currency, mode }),
     prices: (identity_key: string, currency: string, normalized_unit?: string) =>
       read<ItemPriceHistory>("prices", { identity_key, currency, normalized_unit }),
     categories: (period: DashboardPeriod, currency: string, parent: string, level: number) =>

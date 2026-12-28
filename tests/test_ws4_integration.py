@@ -48,6 +48,7 @@ from app.plugin_models import (
     ExpenseDashboardRequest,
     NutritionResultInput,
     NutritionSummaryRequest,
+    PersonalBasketRequest,
     ProteinLabel,
     SpendingReviewInput,
 )
@@ -333,11 +334,30 @@ def test_reader_grants_and_owner_context(ledger: Ledger) -> None:
                        as session_writes,
                    has_function_privilege(current_user, 'app.authenticate_pat(text)', 'execute') as can_authenticate
             """).fetchone()
+        for table in ("product_review_decisions", "user_product_aliases"):
+            assert conn.execute(
+                "select has_table_privilege(current_user, %s, 'select,insert,update,delete') as broad",
+                (table,),
+            ).fetchone() == {"broad": False}
         assert row == {"role": "expense_tracker_reader", "readonly": "on", "writes": False,
                        "can_read_launch": False, "session_writes": False, "can_authenticate": False}
         conn.execute("select set_config('app.current_user_id', %s, true)", (str(ledger.owner),))
         assert conn.execute("select id from transactions where id=%s", (ledger.other_transaction,)).fetchone() is None
         assert conn.execute("select id from transactions where id=%s", (ledger.ordinary,)).fetchone()
+
+
+def test_hosted_price_modes_match_runtime(ledger: Ledger, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(hosted, "local_today", lambda settings: TODAY)
+    with TestClient(reader_app(ledger), base_url=ORIGIN) as client, db.user_transaction(ledger.owner) as conn:
+        assert exchange(client, mint(settings_for(ledger), ledger.owner)).status_code == 204
+        repo = DashboardRepository(conn, ledger.owner, today=lambda: TODAY)
+        for mode in ("my_inflation", "what_i_paid"):
+            params = {"currency": "CAD", "mode": mode}
+            expected = repo.get_personal_basket(PersonalBasketRequest.model_validate(params))
+            assert expected.mode == mode and expected.total_tracked_spend > 0
+            response = client.get("/tracker/read/basket", params=params)
+            assert response.status_code == 200
+            assert response.json() == expected.model_dump(mode="json")
 
 
 def test_tracker_actual_routes_atomic_exchange_redaction_and_logout(ledger: Ledger) -> None:
@@ -657,6 +677,13 @@ def test_routine_capture(
                     await legacy.initialize()
                     assert (await legacy.list_tools()).tools == tools
             assert not (await session.call_tool("open_expense_tracker", arguments={})).isError
+            for mode in ("my_inflation", "what_i_paid"):
+                comparison = await session.call_tool(
+                    "get_personal_basket_index", arguments={"request": {"currency": "CAD", "mode": mode}},
+                )
+                assert not comparison.isError and comparison.structuredContent
+                assert comparison.structuredContent["mode"] == mode
+                assert "CAD" in comparison.structuredContent["summary"]
             args: dict[str, Any] = {
                 "file": {"file_id": "1", "download_url": "https://example.test"},
                 "receipt": {

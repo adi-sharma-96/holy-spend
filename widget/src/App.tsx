@@ -32,6 +32,7 @@ import type {
   MerchantBreakdownResponse,
   NutritionItem,
   NutritionSummary,
+  BasketMode,
   PersonalBasketIndex,
   PriceChange,
   TrackerSection,
@@ -340,11 +341,15 @@ export function App() {
   );
 
   const loadPersonalBasket = useCallback(
-    async (currencyCode: string): Promise<PersonalBasketIndex> => {
+    async (currencyCode: string, mode: BasketMode): Promise<PersonalBasketIndex> => {
       const result = await callTool("get_personal_basket_index", {
-        request: { currency: currencyCode },
+        request: { currency: currencyCode, mode },
       });
-      return structured<PersonalBasketIndex>(result);
+      const data = structured<PersonalBasketIndex>(result);
+      if (data.currency !== currencyCode || (data.mode && data.mode !== mode)) {
+        throw new Error("Price comparison changed");
+      }
+      return data;
     },
     [],
   );

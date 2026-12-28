@@ -258,10 +258,10 @@ def install_hosted_tracker(app: FastAPI, settings: Settings) -> None:
 
     read = Depends(read_connection)
 
-    def dashboard_repo(conn: Any) -> DashboardRepository:
+    def dashboard_repo(conn: Any, *, repeats: bool = False) -> DashboardRepository:
         return DashboardRepository(
             conn, owner_id, today=lambda: local_today(settings), fallback_currency=settings.supported_currencies[0],
-            match_receipt_repeats=False,
+            match_receipt_repeats=repeats,
         )
 
     @router.get("/read/dashboard")
@@ -290,7 +290,7 @@ def install_hosted_tracker(app: FastAPI, settings: Settings) -> None:
 
     @router.get("/read/basket")
     def basket(request: Annotated[PersonalBasketRequest, Query()], conn: Any = read) -> PersonalBasketIndex:
-        return dashboard_repo(conn).get_personal_basket(request)
+        return dashboard_repo(conn, repeats=request.mode is not None).get_personal_basket(request)
 
     @router.get("/read/prices")
     def prices(request: Annotated[ItemPriceHistoryRequest, Query()], conn: Any = read) -> ItemPriceHistory:

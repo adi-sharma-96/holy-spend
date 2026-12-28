@@ -5131,3 +5131,10 @@ details.data-footnote summary {
   flex: none;
   margin: 0;
 }
+.price-view-bar .view-toggle { display:flex; flex-wrap:wrap; max-width:100%; }
+.price-view-bar .view-toggle button { flex:1 1 auto; white-space:normal; }
+.price-samples { min-width:0; padding:10px; overflow-wrap:anywhere; font-size:13px; line-height:1.55; }
+.price-samples summary { cursor:pointer; font-weight:600; }
+.price-samples small { display:block; opacity:.8; }
+.price-samples > div { margin-block:10px; }
+.price-samples button { color:inherit; background:transparent; border:0; text-decoration:underline; }

@@ -552,7 +552,11 @@ class SearchKnownItemsResponse(BaseModel):
     items: list[KnownItemMatch]
 
 
+BasketMode = Literal["my_inflation", "what_i_paid"]
+
+
 class PersonalBasketRequest(BaseModel):
+    mode: BasketMode | None = None
     model_config = ConfigDict(extra="forbid")
 
     currency: str = Field(min_length=3, max_length=3)
@@ -563,15 +567,38 @@ class PersonalBasketRequest(BaseModel):
         return normalize_currency(value)
 
 
+class PriceDay(BaseModel):
+    day: date
+    quantity: Decimal
+    paid: Decimal
+    visits: int
+    stores: list[str]
+    promotion: bool
+
+
+class PriceTrend(BaseModel):
+    scope: str
+    store_mix_changed: bool | None = None
+    days: list[PriceDay]
+    sample_size: int
+    baseline: Decimal
+    current: Decimal
+    reference: Decimal
+    change: Decimal
+
+
 class BasketProduct(BaseModel):
+    trends: list[PriceTrend] = Field(default_factory=list)
+    weight: Decimal | None = None
+    contribution_pp: Decimal | None = None
     identity_key: str
     label: str
     merchant_name: str | None = None
     currency: str
     normalized_unit: str
-    baseline_price: Decimal
+    baseline_price: Decimal | None
     baseline_date: date
-    current_price: Decimal
+    current_price: Decimal | None
     current_date: date
     delta_percent: Decimal
     spend_amount: Decimal
@@ -579,6 +606,16 @@ class BasketProduct(BaseModel):
 
 
 class PersonalBasketIndex(BaseModel):
+    version: int = 1
+    mode: BasketMode | None = None
+    window_start: date | None = None
+    window_end: date | None = None
+    series_count: int | None = None
+    visits: int | None = None
+    sampled_spend: Decimal | None = None
+    confidence_reasons: list[str] = Field(default_factory=list)
+    contributions_pp: dict[str, Decimal] = Field(default_factory=dict)
+    summary: str | None = None
     currency: str
     window_days: int
     overall_delta_percent: Decimal | None = None

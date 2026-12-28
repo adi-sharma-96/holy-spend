@@ -188,7 +188,7 @@ or Codex at this repo per "Extending it" above.
 - Security model: [docs/security.md](docs/security.md)
 - Taxonomy v2, the classification system behind Price Watch, Nutrition, and every category: [docs/taxonomy-v2.md](docs/taxonomy-v2.md)
 - **Price Watch** rebuilds comparable unit-price histories from confirmed purchases, including older receipts. **Deals** highlights drops between the two most recent comparable purchases, with dates and stores. Historical lows are reference prices. The tracker has no live store quotes.
-- **My Inflation** compares the first and last non-overlapping groups of up to three purchases per product over 180 days. It weights changes by spend, capped at 35% per product (equal weights for one or two products). Coverage measures the share of tracked purchase spend represented.
+- **My Inflation** compares up to three early and three late purchase dates per product at the same store and channel over 180 days. **What I Paid** pools stores and channels. Each uses its own early spending weights, capped at 35% per product where possible.
 - Matching checks product, variant, brand, pack, unit and currency across stores. Receipt abbreviations and scale annotations can match without rewriting historical evidence. Estimates, conflicting aliases and unresolved refunds stay out of automatic matches. **Fix matches** handles exceptions.
 - For one original purchase, submit the file and extracted facts once with `capture_receipt`. Approve the returned draft revision to confirm. Missing brand or package details limit comparisons without delaying a balanced purchase. Recheck the source and ask once for missing financial facts.
 - Connect once per platform at `/mcp` for single receipts, batches, email processing, nutrition and the tracker. Existing profile URLs work after refreshing tool discovery. Reading an inbox requires mailbox access in the host.
@@ -243,3 +243,13 @@ For text clients, send the latest reviewed revision and warning acknowledgement 
 Only supply printed identifiers in field_provenance.identity.source_ref with observed evidence, using sku:VALUE or gtin:DIGITS. Keep the actual retailer distinct from the provider. Current lookup uses the merchant spelling, channel, provider and source. No fuzzy store merges. Product selections are separate observations and do not backfill price history. To forget or restore a remembered observation, inspect the current event with get_expense and use decide_product_review with the event ID, a fresh operation ID and decision forget or restore.
 
 Apply migrations in numerical order through 0041, then apply supabase/migrations/0042_receipt_choices.sql before starting this application. The existing expense_app role needs SELECT and INSERT only on receipt_choices. New installations receive those permissions during runtime role setup. No hosted reader grant or backfill is required. Older servers ignore the new table but still write legacy hints. For rollback, drain writes and restore the previous application, leaving receipt_choices and its audit trail intact. Keep consent unchanged. Historical data changes require separate approval.
+
+### Personal price comparisons
+
+Price Watch keeps historical Deals separate from two 180-day comparisons. My Inflation matches retailer and channel. What I Paid pools stores and channels, so promotions and switches can affect it. Neither is annualized. The baskets can differ.
+
+Existing hosted tracker installations need the read-only column grants in `supabase/bootstrap/003_hosted_price_trends.sql` before upgrading. Run that file with psql in a single transaction with ON_ERROR_STOP enabled. Fresh hosted setup includes it automatically. Skip this step if hosted tracking is disabled.
+
+Call `get_personal_basket_index` with currency and mode `my_inflation` or `what_i_paid`. Omit mode for the original blended result. Version 2 uses charged purchase amounts less line taxes and fees as its trackable denominator. Lines with uncertain credits stay in that denominator but cannot establish a price. Within each series, divide daily net spend by comparable quantity. Average the first and last one to three dates separately. Weight returns by early spend, combining stores within products before applying a 35% product cap (relaxed for fewer than three products).
+
+Confidence starts low below eight products or 50% coverage. A product at 35% weight or more also lowers confidence. So does a majority of weight on one date per side, spans under 30 days or observations over 60 days old, evaluated separately.

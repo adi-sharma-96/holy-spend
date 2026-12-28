@@ -10,6 +10,7 @@ import { compactDate, fullDate, missingSpend, money, percent, recordedChange, re
 import { Icon, type IconName } from "../icons";
 import { ReceiptBatchPanel } from "./ReceiptBatchPanel";
 import type {
+  BasketMode,
   BasketProduct,
   DashboardCategory,
   DashboardPeriod,
@@ -83,7 +84,7 @@ type Props = {
   onDeleteTransaction?: (transaction: ExpenseTransaction) => void;
   onLoadDayTransactions?: (isoDate: string, currency: string) => Promise<ExpenseTransaction[]>;
   onOpenPrice: (change: PriceChange) => void;
-  onLoadPersonalBasket?: (currency: string) => Promise<PersonalBasketIndex>;
+  onLoadPersonalBasket?: (currency: string, mode: BasketMode) => Promise<PersonalBasketIndex>;
   onOpenBasketProduct?: (product: BasketProduct) => void;
   priceHistory?: ItemPriceHistory;
   onClosePriceHistory?: () => void;
@@ -635,7 +636,13 @@ function DealsList({
   );
 }
 
+function points(value: number | string | undefined) {
+  const rounded = Number(Number(value).toFixed(2));
+  return (rounded > 0 ? "+" : "") + rounded.toFixed(2) + " pp";
+}
+
 function PersonalBasketPanel({
+  mode,
   onFixMatches,
   currency,
   onLoadPersonalBasket,
@@ -643,9 +650,11 @@ function PersonalBasketPanel({
 }: {
   currency: string;
   onFixMatches?: () => void;
-  onLoadPersonalBasket: (currency: string) => Promise<PersonalBasketIndex>;
+  mode: BasketMode;
+  onLoadPersonalBasket: (currency: string, mode: BasketMode) => Promise<PersonalBasketIndex>;
   onOpenBasketProduct: (product: BasketProduct) => void;
 }) {
+  const [attempt, retry] = useState(0);
   const [index, setIndex] = useState<PersonalBasketIndex>();
   const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [expanded, setExpanded] = useState(false);
@@ -660,9 +669,13 @@ function PersonalBasketPanel({
     let cancelled = false;
     setIndex(undefined);
     setStatus("loading");
-    onLoadPersonalBasket(currency)
+    onLoadPersonalBasket(currency, mode)
       .then((result) => {
         if (!cancelled) {
+          if ((result.currency && result.currency !== currency) || (result.mode && result.mode !== mode)) {
+            setStatus("error");
+            return;
+          }
           setIndex(result);
           setStatus("ready");
         }
@@ -673,7 +686,7 @@ function PersonalBasketPanel({
     return () => {
       cancelled = true;
     };
-  }, [currency, onLoadPersonalBasket]);
+  }, [currency, mode, attempt, onLoadPersonalBasket]);
 
   const overallNumeric =
     index?.overall_delta_percent !== null && index?.overall_delta_percent !== undefined
@@ -692,6 +705,7 @@ function PersonalBasketPanel({
         <div className="empty-state">
           <Icon name="refresh" />
           <strong>This did not load</strong>
+          <button onClick={() => retry(attempt + 1)}>Retry comparison</button>
           <span>The rest of the tracker is still available.</span>
         </div>
       ) : index?.product_count === 0 && needsProductReview(index.comparison_coverage) ? (
@@ -701,7 +715,7 @@ function PersonalBasketPanel({
           <Icon name="chart" />
           <strong>Not enough repeat purchases yet</strong>
           <span>
-            Two comparable purchases of the same product within{" "}
+            Two comparable purchase dates {mode === "my_inflation" ? "at the same store and channel" : "across stores"} within{" "}
             {index?.window_days ?? 180} days are needed.
           </span>
         </div>
@@ -712,7 +726,7 @@ function PersonalBasketPanel({
               <span className="basket-hero-icon">
                 <Icon name="chart" size={14} />
               </span>
-              <strong>Your comparable basket</strong>
+              <strong>{index.mode ? (mode === "my_inflation" ? "Same store & channel" : "Across stores") : "Legacy · blended prices"}</strong>
               <button
                 aria-expanded={methodologyOpen}
                 aria-label="How this is calculated"
@@ -733,7 +747,7 @@ function PersonalBasketPanel({
                   {overallNumeric > 0 ? "+" : overallNumeric < 0 ? "−" : ""}
                   {percent(index.overall_delta_percent)}
                 </strong>
-                <span>vs. earliest purchases</span>
+                <span>{index.window_start ? `${index.window_start} – ${index.window_end}` : "vs. earliest purchases"}</span>
               </div>
             ) : (
               <p className="empty-copy">Not enough matched purchases to compute a trend yet.</p>
@@ -743,7 +757,18 @@ function PersonalBasketPanel({
               {index.product_count === 1 ? "" : "s"} covering{" "}
               <strong>{percent(index.coverage_percent)}</strong> of tracked spend.
             </p>
-            {methodologyOpen && (
+            {methodologyOpen && index.mode && (
+              <div className="basket-methodology">
+                <p>First vs last 1–3 dates per series. Dates count equally. Baseline spend sets capped product weights.</p>
+                <p>{mode === "my_inflation" ? "Same retailer, branch when known, and channel." : "Store changes and promotions can move prices."}</p>
+                <p>{index.confidence_reasons?.join(" · ")}</p>
+                {Object.entries(index.contributions_pp || {}).map(([category, value]) =>
+                  <div key={category}>{category} · {points(value)}</div>)}
+                {Object.entries(index.comparison_coverage?.reasons || {}).map(([reason, count]) =>
+                  <div key={reason}>{reason.replaceAll("_", " ")} · {count}</div>)}
+              </div>
+            )}
+            {methodologyOpen && !index.mode && (
               <div className="basket-methodology">
                 <p>
                   Compares matched purchases of the same product in the same unit, even across stores.
@@ -781,7 +806,29 @@ function PersonalBasketPanel({
 
           {expanded && (
             <div className="basket-list">
-              {index.products.map((product) => {
+              {index.products.map((product, position) => {
+                if (index.mode && product.trends?.length) return (
+                  <details className="price-samples" key={product.identity_key + position}>
+                    <summary>{product.label} · <Delta value={product.delta_percent} suffix="" /></summary>
+                    <small>{percent(Number(product.weight) * 100)} weight · {points(product.contribution_pp)}</small>
+                    {product.trends.map((trend) => (
+                      <div key={trend.scope}>
+                        <strong>{trend.scope}</strong>
+                        {mode === "what_i_paid" && trend.store_mix_changed &&
+                          <small>Store or channel mix changed</small>}
+                        <div>{unitPrice(trend.baseline, currency)} → {unitPrice(trend.current, currency)} / {product.normalized_unit}</div>
+                        {trend.days.map((d, i) => (
+                          <div key={d.day}>
+                            {i < trend.sample_size ? "Early" : i >= trend.days.length - trend.sample_size ? "Recent" : "Other"} · {d.day} · {unitPrice(Number(d.paid) / Number(d.quantity), currency)}
+                            {d.promotion ? " · promo" : ""}
+                            <small>{Number(d.quantity)} {product.normalized_unit} · {d.visits} visit(s) · {d.stores.join(" / ")}</small>
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                    <button type="button" onClick={() => onOpenBasketProduct(product)}>Printed history across stores</button>
+                  </details>
+                );
                 const share = coveredSpend > 0 ? (Number(product.spend_amount) / coveredSpend) * 100 : 0;
                 return (
                   <button
@@ -1109,7 +1156,7 @@ export function Overview({
   const [trendView, setTrendView] = useState<"months" | "calendar">(
     initialTrendView ?? "months",
   );
-  const [priceView, setPriceView] = useState<"deals" | "inflation">("deals");
+  const [priceView, setPriceView] = useState<"deals" | "inflation" | "paid">("deals");
   const [breakdownView, setBreakdownView] = useState<"categories" | "merchants">("categories");
   const [confirmTarget, setConfirmTarget] = useState<ExpenseTransaction>();
   const [breakdownStack, setBreakdownStack] = useState<
@@ -1668,11 +1715,15 @@ export function Overview({
                   >
                     My Inflation
                   </button>
+                  <button type="button" className={priceView === "paid" ? "active" : ""}
+                    onClick={() => setPriceView("paid")}>What I Paid</button>
                 </div>
               </div>
-              {priceView === "inflation" ? (
+              {priceView !== "deals" ? (
                 onLoadPersonalBasket ? (
                   <PersonalBasketPanel
+                    key={pricesCurrency + priceView}
+                    mode={priceView === "paid" ? "what_i_paid" : "my_inflation"}
                     onFixMatches={onFixMatches}
                     currency={pricesCurrency}
                     onLoadPersonalBasket={onLoadPersonalBasket}

@@ -40,4 +40,6 @@ grant select on
     spending_coverage_declarations, spending_classification_reviews, tracker_browser_sessions
 to expense_tracker_reader;
 
+\ir 003_hosted_price_trends.sql
+
 commit;

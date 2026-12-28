@@ -231,15 +231,27 @@ export type DashboardInsight = {
   tone: "neutral" | "positive" | "negative" | "attention" | string;
 };
 
+export type BasketMode = "my_inflation" | "what_i_paid";
+
 export type BasketProduct = {
+  weight?: string | number;
+  contribution_pp?: number | string;
+  trends?: Array<{
+    scope: string;
+    store_mix_changed?: boolean | null;
+    sample_size: number;
+    baseline: string;
+    current: string;
+    days: Array<{ day: string; quantity: string; paid: string; visits: number; stores: string[]; promotion: boolean }>;
+  }>;
   identity_key: string;
   label: string;
   merchant_name?: string | null;
   currency: string;
   normalized_unit: string;
-  baseline_price: string | number;
+  baseline_price: string | number | null;
   baseline_date: string;
-  current_price: string | number;
+  current_price: string | number | null;
   current_date: string;
   delta_percent: string | number;
   spend_amount: string | number;
@@ -253,6 +265,12 @@ export type PriceCoverage = {
 };
 
 export type PersonalBasketIndex = {
+  version?: number;
+  mode?: BasketMode;
+  window_start?: string;
+  window_end?: string;
+  confidence_reasons?: string[];
+  contributions_pp?: Record<string, string | number>;
   comparison_coverage?: PriceCoverage;
   currency: string;
   window_days: number;

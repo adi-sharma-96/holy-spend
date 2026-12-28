@@ -440,7 +440,7 @@ describe("Overview", () => {
     expect(screen.getByText("Apples")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "My Inflation" }));
 
-    await waitFor(() => expect(onLoadPersonalBasket).toHaveBeenCalledWith("CAD"));
+    await waitFor(() => expect(onLoadPersonalBasket).toHaveBeenCalledWith("CAD", "my_inflation"));
     expect(screen.queryByText("Apples")).not.toBeInTheDocument();
     expect(await screen.findByText("+3.8%")).toBeInTheDocument();
     expect(document.querySelector(".basket-note")?.textContent).toContain(
@@ -458,6 +458,15 @@ describe("Overview", () => {
 
     fireEvent.click(yogurtRow);
     expect(onOpenBasketProduct).toHaveBeenCalledWith(basketIndex.products[0]);
+
+    onLoadPersonalBasket.mockResolvedValueOnce({ ...basketIndex, mode: "my_inflation" })
+      .mockResolvedValueOnce({ ...basketIndex, mode: "what_i_paid", contributions_pp: { fuel: "-0.001" } });
+    fireEvent.click(screen.getByRole("button", { name: "What I Paid" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry comparison" }));
+    expect(onLoadPersonalBasket).toHaveBeenLastCalledWith("CAD", "what_i_paid");
+    expect(await screen.findByText("Across stores")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "How this is calculated" }));
+    expect(screen.getByText("fuel · 0.00 pp")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Deals" }));
     expect(screen.getByText("Fruit")).toBeInTheDocument();
