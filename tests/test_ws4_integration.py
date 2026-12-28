@@ -30,7 +30,7 @@ from fastapi.testclient import TestClient
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from psycopg.rows import dict_row
-from psycopg_pool import ConnectionPool
+from psycopg_pool import ConnectionPool, PoolTimeout
 from test_receipt_workflows_integration import MemoryStorage, draft, receipt
 
 import app.db as db
@@ -321,6 +321,27 @@ def reader_app(ledger: Ledger) -> FastAPI:
     app = FastAPI()
     hosted.install_hosted_tracker(app, settings)
     return app
+
+
+def test_runtime_pool_keeps_two_sessions_and_reuses_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert RUNTIME_URL
+    settings = Settings.model_validate({"database_url": RUNTIME_URL})
+    monkeypatch.setattr(db, "get_settings", lambda: settings)
+    monkeypatch.setattr(db, "_pool", None)
+    pool = db.get_pool()
+    try:
+        pool.wait(timeout=10)
+        assert pool.get_stats()["pool_available"] == 2
+        with db.connection() as first, db.connection() as second:
+            sessions = {first.info.backend_pid, second.info.backend_pid}
+            assert len(sessions) == 2
+            with pytest.raises(PoolTimeout), pool.connection(timeout=0.1):
+                pytest.fail("unexpected third session")
+        with db.connection() as reused:
+            assert reused.info.backend_pid in sessions
+            assert reused.execute("select 1 as ok").fetchone() == {"ok": 1}
+    finally:
+        db.close_pool()
 
 
 def test_reader_grants_and_owner_context(ledger: Ledger) -> None:
