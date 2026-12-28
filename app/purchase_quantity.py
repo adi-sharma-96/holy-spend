@@ -17,7 +17,7 @@ def _finite(value: Any) -> Decimal | None:
 
 
 def purchase_measurement(
-    row: Mapping[str, Any], evidence: ItemEvidence,
+    row: Mapping[str, Any], evidence: ItemEvidence, *, containers: bool = False,
 ) -> tuple[Decimal | None, str | None, str | None]:
     value = row.get("measured_value")
     unit = row.get("measured_unit")
@@ -29,6 +29,10 @@ def purchase_measurement(
             return None, None, "unverified_package_size"
         count = _finite(row.get("quantity"))
         count_unit = normalize_unit(row.get("unit"))
+        if containers and str(row.get("unit")).strip().casefold() in {"package", "carton", "pack", "tub"}:
+            count_unit = normalize_unit("each")
+        if containers and row.get("unit") and count_unit is None:
+            return None, None, "unknown_package_unit"
         if (count is None or count <= 0 or count != count.to_integral_value()
                 or evidence.package_count.source not in TRUSTED_MEASUREMENTS
                 or (row.get("unit") is not None and (count_unit is None or count_unit.normalized_unit != "each"))):
@@ -48,7 +52,9 @@ def purchase_measurement(
         return None, None, "invalid_count"
     # A second description must agree. Never multiply a measured total again.
     if row.get("measured_value") is not None and row.get("package_value") is not None:
-        packed, packed_unit, error = purchase_measurement({**row, "measured_value": None}, evidence)
+        packed, packed_unit, error = purchase_measurement(
+            {**row, "measured_value": None}, evidence, containers=containers
+        )
         if error or (packed, packed_unit) != (total, dimension):
             return None, None, "conflicting_measurements"
     elif row.get("measured_value") is not None and row.get("quantity") is not None:

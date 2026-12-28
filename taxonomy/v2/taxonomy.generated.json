@@ -1,7 +1,7 @@
 {
   "version": "2.0.0",
   "version_id": "c39450a8-ead7-53d3-821f-956df5f5eba5",
-  "content_hash": "b565cbb535079cbf157b8621195099ebd60f98f022f63bbe8f99340fa258dbd6",
+  "content_hash": "8fb357da65055bdb5a8bacd23a668518f935693664283c4269383806da5fd2ac",
   "levels": [
     "Domain",
     "Group",
@@ -6670,6 +6670,94 @@
         "eggplant",
         "aubergine",
         "brinjal"
+      ],
+      "metadata": {}
+    },
+    {
+      "id": "cc34ac9a-bdf8-59de-b1e1-ca261a954af0",
+      "stable_key": "food_dining.groceries.produce.vegetables.nightshades.green_bell_peppers",
+      "parent_key": "food_dining.groceries.produce.vegetables.nightshades",
+      "name": "Green Bell Peppers",
+      "description": "Green Bell Peppers",
+      "level": 6,
+      "sort_order": 40,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "8e65732a-309e-56bb-9b02-21234af46dad",
+          "stable_key": "food_dining.groceries.produce",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Produce"
+        },
+        {
+          "id": "43f4fea3-9737-5e0d-8447-a95981ca139e",
+          "stable_key": "food_dining.groceries.produce.vegetables",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Vegetables"
+        },
+        {
+          "id": "39bc80b0-9ac4-5b8d-b49f-936e5899dbbd",
+          "stable_key": "food_dining.groceries.produce.vegetables.nightshades",
+          "level": 5,
+          "level_name": "Class",
+          "name": "Nightshades"
+        },
+        {
+          "id": "cc34ac9a-bdf8-59de-b1e1-ca261a954af0",
+          "stable_key": "food_dining.groceries.produce.vegetables.nightshades.green_bell_peppers",
+          "level": 6,
+          "level_name": "Subclass",
+          "name": "Green Bell Peppers"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.produce",
+          "name": "Produce"
+        },
+        {
+          "key": "food_dining.groceries.produce.vegetables",
+          "name": "Vegetables"
+        },
+        {
+          "key": "food_dining.groceries.produce.vegetables.nightshades",
+          "name": "Nightshades"
+        },
+        {
+          "key": "food_dining.groceries.produce.vegetables.nightshades.green_bell_peppers",
+          "name": "Green Bell Peppers"
+        }
+      ],
+      "synonyms": [
+        "green bell pepper"
       ],
       "metadata": {}
     },

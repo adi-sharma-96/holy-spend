@@ -1,11 +1,13 @@
 """Purchase-date price comparisons. The legacy index and Deals retain printed rates."""
 
+import re
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from app.catalogue import MULTIPLIER, SIZE, compare, resolve, variant_conflict
+from app.measurements import normalize_unit
 from app.personal_basket import exact_basket_identity
 from app.plugin_models import BasketMode, BasketProduct, PersonalBasketIndex, PriceDay, PriceTrend
 from app.product_evidence import ItemEvidence, decide_comparison, readiness_reasons
@@ -17,14 +19,14 @@ CAP = Decimal("0.35")
 
 
 def read_purchases(conn: Any, params: Row, repeat: str) -> list[Row]:
-    return list(
+    rows = list(
         conn.execute(
             f"""
         /* dashboard:price-trends */
         select {repeat} i.id, i.raw_name, i.normalized_name, i.brand, i.concept_id, i.variant_id,
                pv.canonical_name as variant_name, i.product_identity_key, i.product_type_key,
                i.field_provenance, i.classification_review_status, i.normalized_price_is_estimated,
-               i.unit_price_amount, i.unit_price_basis_value, i.normalized_unit,
+               i.unit_price_amount, i.unit_price_basis_value, i.unit_price_basis_unit, i.normalized_unit,
                i.normalized_unit_price_amount as price, i.quantity, i.unit, i.measured_value,
                i.measured_unit, i.package_value, i.package_unit, i.line_total_amount,
                i.line_subtotal_amount, i.line_discount_amount, i.line_tax_amount, i.line_fee_amount,
@@ -32,15 +34,16 @@ def read_purchases(conn: Any, params: Row, repeat: str) -> list[Row]:
                t.id as transaction_id, t.transaction_date, t.currency, t.purchase_channel, t.provider_key,
                coalesce(t.merchant_name_normalized,t.merchant_name_raw) as merchant,
                t.merchant_name_raw as observed_store,
-               coalesce(t.discount_amount,0) > (
-                   select coalesce(sum(d.line_discount_amount),0) from transaction_items d
-                   where d.user_id=t.user_id and d.transaction_id=t.id
-               ) or exists (
-                   select 1 from transaction_adjustments a where a.user_id=t.user_id and a.transaction_id=t.id
-                   and a.affects_total and a.type in ('discount','coupon')
-                   and (a.item_id is null or a.item_id=i.id) group by a.item_id
-                   having a.item_id is null or sum(abs(a.amount)) > coalesce(i.line_discount_amount,0)
-               ) as unallocated_discount,
+               t.discount_amount,
+               (select coalesce(sum(a.amount),0) from transaction_adjustments a
+                where a.user_id=t.user_id and a.transaction_id=t.id and a.item_id is null
+                and a.affects_total and a.type='fee' and a.subtype='delivery_fee') as delivery_fee,
+               (select coalesce(sum(d.line_discount_amount),0) from transaction_items d
+                where d.user_id=t.user_id and d.transaction_id=t.id) as line_savings,
+               (select jsonb_agg(jsonb_build_object('item_id',a.item_id,'amount',a.amount::text,
+                       'subtype',a.subtype))
+                from transaction_adjustments a where a.user_id=t.user_id and a.transaction_id=t.id
+                and a.affects_total and a.type in ('discount','coupon')) as discounts,
                exists (select 1 from transaction_adjustments a
                        where a.user_id=t.user_id and a.transaction_id=t.id and a.type='refund'
                        and (a.item_id is null or a.item_id=i.id))
@@ -60,16 +63,85 @@ def read_purchases(conn: Any, params: Row, repeat: str) -> list[Row]:
         ).fetchall()
     )
 
+    if rows:
+        aliases = conn.execute(
+            """select observed, retailer, branch from price_store_aliases where user_id=%(user_id)s""", params
+        ).fetchall()
+        resolve_stores(rows, aliases)
+    for row in rows:
+        row["unallocated_discount"] = discount_unknown(row)
+    return rows
+
+
+def discount_unknown(row: Row) -> bool:
+    """Keep an unnetted item credit local. Unknown order credits block the basket."""
+    waived = linked = allocated = ZERO
+    for entry in row.get("discounts") or ():
+        value = abs(Decimal(entry["amount"]))
+        target = entry.get("item_id")
+        if target is not None:
+            allocated += value
+            if str(target) == str(row["id"]):
+                linked += value
+        elif entry.get("subtype") == "delivery_discount" and row.get("purchase_channel") == "delivery":
+            if waived and value:
+                return True
+            waived += value
+        elif value:
+            return True
+    header = abs(Decimal(row.get("discount_amount") or 0))
+    if waived and waived > Decimal(row.get("delivery_fee") or 0):
+        return True
+    return (header > max(allocated, Decimal(row.get("line_savings") or 0)) + waived
+            or linked > Decimal(row.get("line_discount_amount") or 0))
+
+
+def store_key(label: str | None) -> str:
+    return " ".join(re.findall(r"\w+", (label or "").casefold()))
+
+
+def resolve_stores(rows: list[Row], aliases: list[Row]) -> None:
+    targets: dict[str, set[tuple[str, str]]] = defaultdict(set)
+    for alias in aliases:
+        targets[store_key(alias["observed"])].add((alias["retailer"], alias["branch"]))
+    for row in rows:
+        observed = store_key(row.get("observed_store"))
+        matches = targets.get(observed)
+        if not matches:
+            continue
+        if len(matches) != 1:
+            row["store_conflict"] = True
+            continue
+        retailer, branch = next(iter(matches))
+        preferred = store_key(row.get("merchant"))
+        if not store_key(retailer) or not store_key(branch) or store_key(retailer) in {
+            "unknown", "unknown store", "paypal", "instacart", "uber eats", "ubereats", "uber_eats"
+        }:
+            row["store_conflict"] = True
+            continue
+        if row.get("branch") and store_key(row["branch"]) != store_key(branch):
+            continue
+        if preferred and preferred not in {observed, store_key(retailer)} and targets.get(preferred) != matches:
+            row["store_conflict"] = True
+            continue
+        row.update(retailer=retailer, branch=branch)
+
 
 def scope(row: Row) -> tuple[str, str]:
     store = " ".join((row.get("observed_store") or row.get("merchant") or "").split())
     channel = row.get("purchase_channel")
     provider = (row.get("provider_key") or "").strip()
     branch = row.get("branch") or "Chain level"
-    if store.casefold() in {"", "unknown", "unknown store", "instacart", "uber eats", "paypal"}:
+    platforms = {"instacart", "uber eats", "ubereats", "paypal"}
+    if store_key(store).replace("_", " ") in {"", "unknown", "unknown store", *platforms}:
         return "Unknown", "unknown retailer"
+    if row.get("store_conflict"):
+        return store, "ambiguous retailer"
+    store = row.get("retailer") or store
     if channel not in ("in_store", "online", "delivery", "subscription"):
         return f"{store} · unknown channel", "unknown channel"
+    if channel == "in_store" and store_key(provider).replace("_", " ") in {"instacart", "uber eats", "ubereats"}:
+        return store, "conflicting provider"
     if channel == "delivery":
         if provider.casefold() in {"", "unknown"}:
             return f"{store} · delivery", "unknown provider"
@@ -105,16 +177,40 @@ def exclusion(row: Row) -> str:
         return "variant conflict"
     for field in ("raw_name", "normalized_name", "variant_name"):
         text = compare(row.get(field))
-        if any(MULTIPLIER.search(text[: match.start()]) for match in SIZE.finditer(text)):
+        multipliers = list(re.finditer(r"\d+\s*[x×](?=\s*\d)", text))
+        if not multipliers:
+            continue
+        sizes = list(SIZE.finditer(text))
+        prefix = text[:sizes[0].start()] if sizes else ""
+        single = MULTIPLIER.search(prefix)
+        if (len(multipliers) != 1 or len(sizes) != 1 or not single or single[1] != "1"
+                or not row.get("package_value") or not row.get("package_unit")
+                or re.search(r"\+|\b(free|bonus|promo|for|buy|get|bogo)\b", text)):
             return "unsupported multipack"
     gross = row.get("line_subtotal_amount")
     if gross is not None and Decimal(gross) - Decimal(row.get("line_discount_amount") or 0) != row["paid"]:
         return "inconsistent discount"
     if row["paid"] <= 0:
         return "nonpositive amount"
-    quantity, unit, error = purchase_measurement(row, ItemEvidence.model_validate(row["field_provenance"]))
+    quantity, unit, error = purchase_measurement(
+        row, ItemEvidence.model_validate(row["field_provenance"]), containers=True
+    )
     if error or not quantity or unit != row["normalized_unit"]:
         return error or "incompatible quantity"
+    if row.get("package_value") and row.get("unit_price_amount") is not None:
+        rate = Decimal(row["unit_price_amount"])
+        count = Decimal(row["quantity"])
+        expected = rate * count
+        if (row.get("unit_price_basis_value") is None) != (row.get("unit_price_basis_unit") is None):
+            return "incompatible rate basis"
+        if row.get("unit_price_basis_value") is not None:
+            basis = Decimal(row["unit_price_basis_value"])
+            definition = normalize_unit(row.get("unit_price_basis_unit"))
+            if not definition or definition.normalized_unit != unit or basis <= 0:
+                return "incompatible rate basis"
+            expected = rate * quantity / (basis * definition.factor)
+        if abs(expected - row["paid"] - Decimal(row.get("line_discount_amount") or 0)) > Decimal("0.01"):
+            return "conflicting printed rate"
     row["basis"] = quantity
     row["pack"] = (quantity / Decimal(row["quantity"])).normalize() if row.get("package_value") else None
     return ""
@@ -150,7 +246,7 @@ def sample(lines: list[Row], label: str) -> PriceTrend:
         baseline=first,
         current=last,
         reference=sum((d.paid for d in days[:k]), ZERO),
-        change=last / first - 1,
+        change=(last / first - 1) or ZERO,
     )
 
 
@@ -277,7 +373,8 @@ def build_index(
                 risks["short spans"] += weight * fraction
             if (end - t.days[-1].day).days > 60:
                 risks["older prices"] += weight * fraction
-        pp = weight * change * 100
+        # A zero multiplied by a fractional weight may otherwise serialize as 0E-29.
+        pp = weight * change * 100 or ZERO
         headline += pp
         category = (
             "grocery"
@@ -286,7 +383,7 @@ def build_index(
             if "fuel" in row["taxonomy_key"]
             else "other"
         )
-        index.contributions_pp[category] = index.contributions_pp.get(category, ZERO) + pp
+        index.contributions_pp[category] = (index.contributions_pp.get(category, ZERO) + pp) or ZERO
         index.products.append(
             BasketProduct(
                 identity_key=f"{row['product_identity_key']}@{row['normalized_unit']}",
@@ -296,7 +393,7 @@ def build_index(
                 trends=series,
                 weight=weight,
                 contribution_pp=pp,
-                delta_percent=change * 100,
+                delta_percent=change * 100 or ZERO,
                 baseline_price=series[0].baseline if len(series) == 1 else None,
                 current_price=series[0].current if len(series) == 1 else None,
                 baseline_date=min(t.days[0].day for t in series),
@@ -310,7 +407,8 @@ def build_index(
     index.visits = len(visits)
     index.sampled_spend = sampled
     index.covered_spend = coverage.eligible_spend
-    if index.total_tracked_spend > 0:
+    # Decimal(0) / Decimal("2.00") emits 0E+2, invalid in MCP's decimal schema.
+    if index.total_tracked_spend > 0 and index.covered_spend:
         index.coverage_percent = index.covered_spend * 100 / index.total_tracked_spend
     reasons = index.confidence_reasons
     if len(shares) < min_products:

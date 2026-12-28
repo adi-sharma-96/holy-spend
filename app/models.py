@@ -1,3 +1,4 @@
+import re
 from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
@@ -496,6 +497,12 @@ class TransactionDraftCreate(BaseModel):
     def normalize_origin_and_structure(self) -> "TransactionDraftCreate":
         if self.provider_key is None and self.source_type in {SourceType.INSTACART, SourceType.UBER_EATS}:
             self.provider_key = self.source_type.value
+        if (self.purchase_channel == PurchaseChannel.UNKNOWN and not self.provider_key
+                and self.source_type == SourceType.RECEIPT and self.transaction_type == TransactionType.EXPENSE
+                and any(i.taxonomy_node_key == "transportation.personal_vehicle.fuel.gasoline"
+                        and re.fullmatch(r"(?:regular |premium |diesel )?(?:fuel|gasoline) (?:at )?pump #?\d+",
+                                         (i.raw_name or "").strip(), re.I) for i in self.items)):
+            self.purchase_channel = PurchaseChannel.IN_STORE
         if self.classification_mode == TransactionClassificationMode.WHOLE_BILL and len(self.items) > 1:
             raise ValueError("whole_bill transactions may contain at most one semantic line item")
         return self

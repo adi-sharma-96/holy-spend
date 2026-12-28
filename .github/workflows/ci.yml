@@ -96,6 +96,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -v expense_app_password=r1-local-test -f supabase/bootstrap/001_runtime_role.sql
           psql -v ON_ERROR_STOP=1 -v expense_tracker_reader_password=ws4-reader-test -f supabase/bootstrap/002_hosted_tracker_reader.sql
           psql -v ON_ERROR_STOP=1 -f scripts/verify_p2_rollout.sql
+          psql -v ON_ERROR_STOP=1 -f scripts/verify_p4_rollout.sql
       - name: Build tracker and install Chromium
         run: |
           npm --prefix widget ci

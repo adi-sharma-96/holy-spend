@@ -217,6 +217,9 @@ begin
         if to_regclass('public.receipt_choices') is not null then
             grant select, insert on public.receipt_choices to expense_app;
         end if;
+        if to_regclass('public.price_store_aliases') is not null then
+            grant select on public.price_store_aliases to expense_app;
+        end if;
         grant execute on function app.current_user_id() to expense_app;
     end if;
 

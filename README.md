@@ -248,6 +248,8 @@ Apply migrations in numerical order through 0041, then apply supabase/migrations
 
 Price Watch keeps historical Deals separate from two 180-day comparisons. My Inflation matches retailer and channel. What I Paid pools stores and channels, so promotions and switches can affect it. Neither is annualized. The baskets can differ.
 
+Before upgrading from 0043, apply 0044_green_bell_peppers.sql and 0045_price_store_aliases.sql in order from supabase/migrations. Run scripts/verify_p4_rollout.sql before switching traffic. The comparison queries require the new table even when there are no store mappings. Both migrations leave purchase history unchanged.
+
 Existing hosted tracker installations need the read-only column grants in `supabase/bootstrap/003_hosted_price_trends.sql` before upgrading. Run that file with psql in a single transaction with ON_ERROR_STOP enabled. Fresh hosted setup includes it automatically. Skip this step if hosted tracking is disabled.
 
 Call `get_personal_basket_index` with currency and mode `my_inflation` or `what_i_paid`. Omit mode for the original blended result. Version 2 uses charged purchase amounts less line taxes and fees as its trackable denominator. Lines with uncertain credits stay in that denominator but cannot establish a price. Within each series, divide daily net spend by comparable quantity. Average the first and last one to three dates separately. Weight returns by early spend, combining stores within products before applying a 35% product cap (relaxed for fewer than three products).

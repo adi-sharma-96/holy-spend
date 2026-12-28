@@ -10,6 +10,7 @@ def test_named_fruits_and_yogurt_types_are_distinct_comparison_groups() -> None:
     catalog = load_catalog(ROOT / "taxonomy/v2/taxonomy.yaml")
     nodes = {node.stable_key: node for node in catalog.nodes}
     suffixes = (
+        "produce.vegetables.nightshades.green_bell_peppers",
         "produce.fruit.tropical.kiwis",
         "produce.fruit.tropical.lychees",
         "produce.fruit.tropical.rambutans",
@@ -51,6 +52,7 @@ def test_upgrade_seeds_the_same_catalog_as_clean_install() -> None:
     migration += (ROOT / "supabase/migrations/0034_specific_grains_and_frozen_produce.sql").read_text()
     migration += (ROOT / "supabase/migrations/0041_pomegranates.sql").read_text()
     catalog = load_catalog(ROOT / "taxonomy/v2/taxonomy.yaml")
+    migration += (ROOT / "supabase/migrations/0044_green_bell_peppers.sql").read_text()
     assert catalog.content_hash in migration
     for node in catalog.nodes:
         fruit = node.stable_key.endswith((".tropical.kiwis", ".tropical.pomegranates"))

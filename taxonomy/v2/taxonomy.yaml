@@ -213,6 +213,9 @@ nodes:
                       - key: eggplants
                         name: Eggplants
                         synonyms: [eggplant, aubergine, brinjal]
+                      - key: green_bell_peppers
+                        name: Green Bell Peppers
+                        synonyms: [green bell pepper]
                   - key: squash_gourds
                     name: Squash & Gourds
                     synonyms: [zucchini, cucumber, pumpkin, squash, gourds]

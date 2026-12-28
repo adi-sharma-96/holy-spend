@@ -896,3 +896,21 @@ async def exercise_batch_and_email(session: ClientSession) -> None:
     await call("record_email_processed", request={**message, "status": "drafted", "transaction_id": saved[0]})
     checked = await call("check_emails_processed", request={"message_ids": [message["message_id"]]})
     assert checked["results"][0]["record"]["transaction_id"] == saved[0]
+
+
+def test_price_store_aliases_are_owner_scoped_read_only(ledger: Ledger) -> None:
+    assert ADMIN_URL and READER_URL and RUNTIME_URL
+    with psycopg.connect(ADMIN_URL) as admin:
+        for owner, branch in ((ledger.owner, "North"), (ledger.other, "South")):
+            admin.execute(
+                """insert into price_store_aliases(user_id, observed, retailer, branch)
+                   values (%s, 'Synthetic market', 'Market', %s)""", (owner, branch),
+            )
+    for url in (READER_URL, RUNTIME_URL):
+        with psycopg.connect(url) as conn:
+            assert conn.execute("select branch from price_store_aliases").fetchall() == []
+            conn.execute("select set_config('app.current_user_id', %s, true)", (str(ledger.owner),))
+            assert conn.execute("select branch from price_store_aliases").fetchall() == [("North",)]
+            assert conn.execute(
+                "select has_table_privilege(current_user,'price_store_aliases','insert,update,delete,truncate')"
+            ).fetchone() == (False,)

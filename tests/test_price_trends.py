@@ -137,3 +137,93 @@ def test_cap_and_legacy() -> None:
     assert PersonalBasketRequest(currency="CAD").mode is None
     with pytest.raises(ValidationError):
         PersonalBasketRequest.model_validate({"currency": "CAD", "mode": "unknown"})
+
+@pytest.mark.parametrize("unit", ["package", "carton", "pack", "tub"])
+@pytest.mark.parametrize("label", ["1X4kg", "1 x 4 kg", "1\u00d74 kg"])
+def test_container_count_is_independent(unit: str, label: str) -> None:
+    from app.price_trends import exclusion
+
+    row = line(1, "A", 5, 2, raw_name=label, unit=unit, package_value=4, package_unit="kg",
+               unit_price_amount=5, paid=Decimal(10))
+    for field in ("package_count", "package_size", "measured_value"):
+        row["field_provenance"][field] = {"source": "observed_receipt"}
+    assert not exclusion(row)
+    assert row["basis"] == 8 and row["raw_name"] == label
+    assert not exclusion(dict(row, measured_value=8, measured_unit="kg"))
+    for conflict in (dict(quantity=None), dict(quantity="1.5"), dict(quantity=0), dict(unit="bag"),
+                     dict(unit_price_amount=4), dict(measured_value=4, measured_unit="kg"),
+                     dict(raw_name="1 x 1 x 4 kg"), dict(raw_name="1 x 4 kg + bonus"),
+                     dict(raw_name="2 x 2 kg"), dict(raw_name="1 x 3 kg")):
+        assert exclusion({**row, **conflict})
+    del row["field_provenance"]["package_count"]
+    assert exclusion(row) == "unverified_package_count"
+
+
+def test_store_corrections_and_collisions() -> None:
+    from app.price_trends import resolve_stores, scope
+
+    alias = dict(observed="Market (Main)", retailer="Market", branch="Main")
+    row = line(1, "Market", 5, observed_store="MARKET Main.")
+    other = dict(row, branch="North")
+    conflict = dict(row, merchant="Market South")
+    ambiguous = dict(row)
+    resolve_stores([row, other, conflict], [alias])
+    assert row["branch"] == "Main" and other["branch"] == "North"
+    assert scope(conflict)[1]
+    assert scope(row) != scope(dict(row, purchase_channel="delivery", provider_key="courier"))
+    resolve_stores([ambiguous], [alias, dict(alias, branch="East")])
+    assert scope(ambiguous)[1]
+    platform = line(1, "Market Main", 5, observed_store="Market Main")
+    resolve_stores([platform], [dict(alias, retailer="Uber Eats")])
+    assert scope(platform)[1]
+
+
+@pytest.mark.parametrize("sign", [-1, 1])
+def test_discount_allocation(sign: int) -> None:
+    from app.price_trends import discount_unknown
+
+    row: Row = dict(id="a", purchase_channel="delivery", discount_amount=2, delivery_fee=2, line_savings=0)
+    waiver = dict(amount=2 * sign, subtype="delivery_discount")
+    assert not discount_unknown(dict(row, discounts=[waiver]))
+    assert discount_unknown(dict(row, discounts=[waiver], delivery_fee=None))
+    assert discount_unknown(dict(row, discounts=[waiver], delivery_fee=1))
+    assert discount_unknown(dict(row, discounts=[waiver, waiver], delivery_fee=4))
+    assert discount_unknown(dict(row, discounts=[dict(waiver, subtype="membership_benefit")]))
+    assert discount_unknown(dict(row, discounts=[waiver, dict(amount=sign)]))
+    linked = dict(item_id="a", amount=2 * sign)
+    assert not discount_unknown(dict(row, id="b", discounts=[linked]))
+    assert discount_unknown(dict(row, discounts=[linked]))
+    assert not discount_unknown(dict(row, discounts=[linked], line_discount_amount=2))
+    assert discount_unknown(dict(row, discounts=[linked, linked], line_discount_amount=2))
+
+
+def test_pump_channel_requires_explicit_receipt_evidence() -> None:
+    from app.models import TransactionDraftCreate
+
+    def channel(name: str, **kwargs: Any) -> str:
+        return TransactionDraftCreate.model_validate(dict(
+            source_type="receipt", transaction_date=END, total_amount=10,
+            items=[dict(raw_name=name, line_total_amount=10,
+                        taxonomy_node_key="transportation.personal_vehicle.fuel.gasoline")], **kwargs,
+        )).purchase_channel
+
+    assert channel("Gasoline pump #6") == "in_store"
+    assert channel("Gasoline") == "unknown"
+    assert channel("Gasoline pump #6", provider_key="courier") == "unknown"
+    assert channel("Gasoline pump #6", purchase_channel="online") == "online"
+
+
+def test_sparse_coverage_is_plain_decimal_for_mcp() -> None:
+    result = build_index([line(1, "A", 2, line_total_amount=Decimal("2.00"))], "my_inflation", "CAD", END)
+    assert result.overall_delta_percent is None
+    assert result.model_dump(mode="json")["coverage_percent"] == "0"
+
+
+def test_flat_contributions_are_plain_decimal_for_mcp() -> None:
+    rows = [line(day, "A", price, id=(day, price), product_identity_key=str(price))
+            for day in (1, 2) for price in (1, 2, 4)]
+    result = build_index(rows, "my_inflation", "CAD", END)
+    assert result.overall_delta_percent == 0
+    for product in result.model_dump(mode="json")["products"]:
+        assert product["contribution_pp"] == "0"
+    assert result.model_dump(mode="json")["contributions_pp"] == {"grocery": "0"}
