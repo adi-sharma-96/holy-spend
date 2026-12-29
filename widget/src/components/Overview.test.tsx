@@ -52,10 +52,11 @@ describe("Overview", () => {
         period="month" section="prices" transactionStatus="idle"
         onSectionChange={vi.fn()} onPeriodChange={vi.fn()} onRefresh={vi.fn()}
         onLoadTransactions={vi.fn()} onLoadCategoryBreakdown={vi.fn()}
-        onOpenTransaction={vi.fn()} onOpenPrice={vi.fn()} onFixMatches={fix}
+        onOpenTransaction={vi.fn()} onLoadPriceHistory={vi.fn()} onFixMatches={fix}
         onLoadPersonalBasket={vi.fn().mockResolvedValue({ product_count: 0, comparison_coverage: coverage })}
       />,
     );
+    fireEvent.click(screen.getByRole("button", { name: "Deals" }));
     fireEvent.click(screen.getByRole("button", { name: "Fix matches" }));
     fireEvent.click(screen.getByRole("button", { name: "My Inflation" }));
     fireEvent.click(await screen.findByRole("button", { name: "Fix matches" }));
@@ -86,7 +87,7 @@ describe("Overview", () => {
           onLoadCategoryBreakdown={vi.fn().mockResolvedValue([])}
           onAdd={vi.fn()}
           onOpenTransaction={vi.fn()}
-          onOpenPrice={vi.fn()}
+          onLoadPriceHistory={vi.fn()}
         />
       );
     }
@@ -113,22 +114,20 @@ describe("Overview", () => {
     expect(screen.getByText("Feb")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("tab", { name: /price watch/i }));
-    expect(screen.getByLabelText("Price Watch insights")).toHaveTextContent(/price drops? in your receipts/);
+    expect(screen.getByLabelText("Price Watch insights")).toHaveTextContent(/price drops? in your receipts/i);
     const search = screen.getByLabelText("Search products");
     fireEvent.change(search, { target: { value: "appl" } });
     expect(screen.getByText("Apples")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Apples"));
-    expect(screen.getByText(/Lowest ·/)).toBeVisible();
+    expect(screen.getByText("Lowest recorded")).toBeVisible();
+    expect(screen.getByRole("img", { name: "Unit price by purchase date" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
     fireEvent.change(search, { target: { value: "" } });
     expect(screen.getByRole("heading", { name: /price watch/i })).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Sort products"), { target: { value: "category" } });
-    expect(screen.getByText("Fruit")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Fruit/i }));
+    fireEvent.click(screen.getByText("By category"));
+    expect(screen.getByText(/^Fruit · /)).toBeInTheDocument();
+    fireEvent.click(screen.getByText(/^Fruit · /));
     expect(screen.getByText("Apples")).toBeInTheDocument();
-    const sparklines = document.querySelectorAll(".price-spark");
-    expect(sparklines.length).toBeGreaterThan(0);
-    expect(sparklines[0]!.querySelector("svg polyline")).not.toBeNull();
-    expect(sparklines[0]!.querySelector("polyline.spark-dot")).not.toBeNull();
   });
 
   it("keeps Price Watch's currency independent of the Overview spend-currency toggle", () => {
@@ -153,7 +152,7 @@ describe("Overview", () => {
           onLoadCategoryBreakdown={vi.fn().mockResolvedValue([])}
           onAdd={vi.fn()}
           onOpenTransaction={vi.fn()}
-          onOpenPrice={vi.fn()}
+          onLoadPriceHistory={vi.fn()}
         />
       );
     }
@@ -165,8 +164,8 @@ describe("Overview", () => {
     fireEvent.click(screen.getByRole("tab", { name: /price watch/i }));
     // Price Watch keeps its own default (CAD, where the demo data actually lives)
     // rather than inheriting the USD just picked on Overview.
-    fireEvent.change(screen.getByLabelText("Sort products"), { target: { value: "category" } });
-    expect(screen.getByText("Fruit")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("By category"));
+    expect(screen.getByText(/^Fruit · /)).toBeInTheDocument();
     expect(screen.queryByText(/no trackable prices/i)).not.toBeInTheDocument();
 
     fireEvent.click(
@@ -201,7 +200,7 @@ describe("Overview", () => {
           onLoadCategoryBreakdown={vi.fn().mockResolvedValue([])}
           onAdd={vi.fn()}
           onOpenTransaction={vi.fn()}
-          onOpenPrice={vi.fn()}
+          onLoadPriceHistory={vi.fn()}
         />
       );
     }
@@ -242,7 +241,7 @@ describe("Overview", () => {
         onLoadCategoryBreakdown={vi.fn().mockResolvedValue([])}
         onAdd={vi.fn()}
         onOpenTransaction={vi.fn()}
-        onOpenPrice={vi.fn()}
+        onLoadPriceHistory={vi.fn()}
       />,
     );
 
@@ -270,7 +269,7 @@ describe("Overview", () => {
         onLoadCategoryBreakdown={vi.fn().mockResolvedValue([])}
         onAdd={vi.fn()}
         onOpenTransaction={vi.fn()}
-        onOpenPrice={vi.fn()}
+        onLoadPriceHistory={vi.fn()}
       />,
     );
 
@@ -307,7 +306,7 @@ describe("Overview", () => {
         onLoadCategoryBreakdown={onLoadCategoryBreakdown}
         onAdd={vi.fn()}
         onOpenTransaction={vi.fn()}
-        onOpenPrice={vi.fn()}
+        onLoadPriceHistory={vi.fn()}
       />,
     );
 
@@ -350,7 +349,7 @@ describe("Overview", () => {
         onAdd={vi.fn()}
         onOpenTransaction={onOpenTransaction}
         onLoadDayTransactions={onLoadDayTransactions}
-        onOpenPrice={vi.fn()}
+        onLoadPriceHistory={vi.fn()}
       />,
     );
 
@@ -372,6 +371,49 @@ describe("Overview", () => {
 
     fireEvent.click(detail);
     expect(onOpenTransaction).toHaveBeenCalledWith(dayTransaction);
+  });
+
+  it("counts a repeat product once and shows only the selected store in its comparison sheet", async () => {
+    const day = (day: string, paid: string) => ({
+      day, paid, visits: 1, stores: ["Local"], quantity: "1", promotion: false,
+    });
+    const trends = ["Market A", "Market B"].map((name, i) => ({
+      scope: name + " · Downtown · in store", sample_size: 1, reference: "5",
+      baseline: "5", current: String(6 + i), change: i ? "0.4" : "0.2",
+      days: [day("2026-08-01", "5"), day("2026-09-01", String(6 + i))],
+    }));
+    const load = vi.fn().mockResolvedValue({
+      mode: "my_inflation", currency: "CAD", product_count: 1, coverage_percent: 20,
+      products: [{ label: "Tomatoes", identity_key: "tomato@kg", currency: "CAD",
+        normalized_unit: "kg", trends, delta_percent: 30, weight: 1, contribution_pp: 30 }],
+    });
+    const history = vi.fn().mockResolvedValue({
+      identity_key: "basket:tomato@kg", series: [{ currency: "CAD", normalized_unit: "kg",
+        points: [{ transaction_item_id: "one", transaction_date: "2026-08-01", merchant_name: "Market B",
+          normalized_unit_price_amount: "5", purchase_channel: "delivery" }] }],
+    });
+    render(<Overview dashboard={demoDashboard} period="month" section="prices" transactionStatus="idle"
+      onSectionChange={vi.fn()} onPeriodChange={vi.fn()} onRefresh={vi.fn()} onLoadTransactions={vi.fn()}
+      onReview={vi.fn()} onLoadCategoryBreakdown={vi.fn()} onAdd={vi.fn()} onOpenTransaction={vi.fn()}
+      onLoadPriceHistory={history} onLoadPersonalBasket={load} />);
+    expect(await screen.findByText("2 store comparisons")).toBeVisible();
+    expect(screen.getByText("No basket trend", {exact:false})).toBeVisible();
+    fireEvent.click(screen.getByText("By store"));
+    fireEvent.change(screen.getByLabelText("Search products"), {target:{value:"tomato"}});
+    expect(screen.getByText("Products · 1")).toBeVisible();
+    const trigger = screen.getByRole("button", {name:/Tomatoes.*20.0%/});
+    trigger.focus();
+    fireEvent.click(trigger);
+    const sheet = within(screen.getByRole("dialog"));
+    expect(sheet.getByText(/Market A/)).toBeVisible();
+    expect(sheet.queryByText(/Market B/)).toBeNull();
+    fireEvent.click(sheet.getByText("Receipt prices · All stores"));
+    expect(await sheet.findByText(/delivery/)).toBeVisible();
+    fireEvent.click(sheet.getByText(/Back to comparison/));
+    expect(sheet.getByText(/Market A/)).toBeVisible();
+    fireEvent.click(sheet.getByLabelText("Close"));
+    expect(trigger).toHaveFocus();
+    expect(screen.getByLabelText("Search products")).toHaveValue("tomato");
   });
 
   it("switches Price Watch to My Inflation and drills into a basket product", async () => {
@@ -416,7 +458,7 @@ describe("Overview", () => {
       ],
     };
     const onLoadPersonalBasket = vi.fn().mockResolvedValue(basketIndex);
-    const onOpenBasketProduct = vi.fn();
+    const loadHistory = vi.fn().mockResolvedValue({ identity_key: "basket:" + basketIndex.products[0]!.identity_key, series: [] });
     render(
       <Overview
         dashboard={demoDashboard}
@@ -431,37 +473,22 @@ describe("Overview", () => {
         onLoadCategoryBreakdown={vi.fn().mockResolvedValue([])}
         onAdd={vi.fn()}
         onOpenTransaction={vi.fn()}
-        onOpenPrice={vi.fn()}
+        onLoadPriceHistory={loadHistory}
         onLoadPersonalBasket={onLoadPersonalBasket}
-        onOpenBasketProduct={onOpenBasketProduct}
       />,
     );
 
     expect(screen.getByRole("heading", { name: /price watch/i })).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Sort products"), { target: { value: "category" } });
-    expect(screen.getByText("Fruit")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Fruit/i }));
-    expect(screen.getByText("Apples")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "My Inflation" }));
-
-    await waitFor(() => expect(onLoadPersonalBasket).toHaveBeenCalledWith("CAD", "my_inflation"));
-    expect(screen.queryByText("Apples")).not.toBeInTheDocument();
     expect(await screen.findByText("+3.8%")).toBeInTheDocument();
-    expect(document.querySelector(".basket-note")?.textContent).toContain(
-      "2 exact products",
-    );
-    expect(document.querySelector(".basket-note")?.textContent).toContain(
-      "74.8% of tracked spend",
-    );
+    expect(onLoadPersonalBasket).toHaveBeenCalledWith("CAD", "my_inflation");
+    expect(screen.getByText("74.8% covered")).toBeInTheDocument();
     expect(screen.getByText("Low confidence")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: /see the 2 products/i }));
-    const yogurtRow = screen.getByRole("button", { name: /greek yogurt/i });
-    expect(yogurtRow.textContent).toContain("at Costco");
-    expect(yogurtRow.textContent).toContain("53.2%");
-
-    fireEvent.click(yogurtRow);
-    expect(onOpenBasketProduct).toHaveBeenCalledWith(basketIndex.products[0]);
+    fireEvent.click(screen.getByRole("button", { name: /greek yogurt/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Receipt prices · All stores" }));
+    expect(await screen.findByText("No receipt prices available.")).toBeVisible();
+    expect(loadHistory).toHaveBeenCalledWith("basket:" + basketIndex.products[0]!.identity_key, "CAD", "kg");
+    fireEvent.click(screen.getByText(/Back to comparison/));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
 
     onLoadPersonalBasket.mockResolvedValueOnce({ ...basketIndex, mode: "my_inflation" })
       .mockResolvedValueOnce({ ...basketIndex, mode: "what_i_paid", estimated_lines: 2, contributions_pp: { fuel: "-0.001" } });
@@ -469,18 +496,19 @@ describe("Overview", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Retry comparison" }));
     expect(onLoadPersonalBasket).toHaveBeenLastCalledWith("CAD", "what_i_paid");
     expect(await screen.findByText("Across stores")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "How this is calculated" }));
+    fireEvent.click(screen.getByRole("button", { name: "About What I Paid" }));
     expect(screen.getByText(/Includes estimated promo shares/)).toBeInTheDocument();
-    expect(screen.getByText("fuel · 0.00 pp")).toBeInTheDocument();
+    expect(screen.getByText(/Combines comparable/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
     onLoadPersonalBasket.mockResolvedValueOnce({ ...basketIndex, mode: "what_i_paid", channel: "online", product_count: 0, products: [] });
     fireEvent.change(screen.getByLabelText("Purchase channel"), { target: { value: "online" } });
     expect(await screen.findByText("No repeat matches")).toBeInTheDocument();
     expect(onLoadPersonalBasket).toHaveBeenLastCalledWith("CAD", "what_i_paid", "online");
 
     fireEvent.click(screen.getByRole("button", { name: "Deals" }));
-    fireEvent.change(screen.getByLabelText("Sort products"), { target: { value: "category" } });
-    expect(screen.getByText("Fruit")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Fruit/i }));
+    fireEvent.click(screen.getByText("By category"));
+    expect(screen.getByText(/^Fruit · /)).toBeInTheDocument();
+    fireEvent.click(screen.getByText(/^Fruit · /));
     expect(screen.getByText("Apples")).toBeInTheDocument();
   });
 
@@ -549,7 +577,7 @@ describe("Overview", () => {
         onLoadCategoryBreakdown={vi.fn().mockResolvedValue([])}
         onAdd={vi.fn()}
         onOpenTransaction={vi.fn()}
-        onOpenPrice={vi.fn()}
+        onLoadPriceHistory={vi.fn()}
       />,
     );
 
@@ -584,7 +612,7 @@ describe("Overview", () => {
         period="month" section="overview" transactionStatus="idle"
         onSectionChange={vi.fn()} onPeriodChange={vi.fn()} onRefresh={vi.fn()}
         onLoadTransactions={vi.fn()} onLoadCategoryBreakdown={vi.fn()}
-        onOpenTransaction={vi.fn()} onOpenPrice={vi.fn()} />);
+        onOpenTransaction={vi.fn()} onLoadPriceHistory={vi.fn()} />);
       expect(container.querySelector(".hero-amount")).toHaveTextContent(expected);
       expect(container.querySelector(".ordinary-comparison strong")).toHaveTextContent(expected);
     },
@@ -617,7 +645,7 @@ describe("Overview", () => {
         onLoadCategoryBreakdown={vi.fn().mockResolvedValue([])}
         onAdd={vi.fn()}
         onOpenTransaction={vi.fn()}
-        onOpenPrice={vi.fn()}
+        onLoadPriceHistory={vi.fn()}
       />,
     );
 
@@ -693,7 +721,7 @@ describe("Overview", () => {
         onLoadCategoryBreakdown={vi.fn().mockResolvedValue([])}
         onAdd={vi.fn()}
         onOpenTransaction={onOpenTransaction}
-        onOpenPrice={vi.fn()}
+        onLoadPriceHistory={vi.fn()}
         onLoadMerchantBreakdown={onLoadMerchantBreakdown}
         onLoadMerchantTransactions={onLoadMerchantTransactions}
       />,
@@ -819,32 +847,30 @@ describe("Overview", () => {
         onLoadCategoryBreakdown={vi.fn().mockResolvedValue([])}
         onAdd={vi.fn()}
         onOpenTransaction={vi.fn()}
-        onOpenPrice={onOpenPrice}
+        onLoadPriceHistory={onOpenPrice}
       />,
     );
 
-    fireEvent.change(screen.getByLabelText("Sort products"), { target: { value: "category" } });
+    fireEvent.click(screen.getByText("By category"));
     // Broccoli and cauliflower are both grouped under the broad "Vegetables"
     // subcategory (not the narrower "Cruciferous Vegetables" class); Bananas
     // still gets its own collapsible "Fruit" group even though it's alone.
-    expect(screen.getByText("Vegetables")).toBeInTheDocument();
-    expect(screen.getByText("2 products")).toBeInTheDocument();
-    expect(screen.queryByText("Broccoli")).not.toBeInTheDocument();
-    expect(screen.queryByText("Cauliflower")).not.toBeInTheDocument();
-    expect(screen.getByText("Fruit")).toBeInTheDocument();
-    expect(screen.getByText("1 product")).toBeInTheDocument();
-    expect(screen.queryByText("Bananas")).not.toBeInTheDocument();
+    expect(screen.getByText("Vegetables · 2")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Vegetables/i }));
+    expect(screen.getByText("Broccoli")).not.toBeVisible();
+    expect(screen.getByText("Cauliflower")).not.toBeVisible();
+    expect(screen.getByText(/^Fruit · /)).toBeInTheDocument();
+
+    expect(screen.getByText("Bananas")).not.toBeVisible();
+
+    fireEvent.click(screen.getByText(/^Vegetables · /));
     expect(screen.getByText("Broccoli")).toBeInTheDocument();
     expect(screen.getByText("Cauliflower")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Fruit/i }));
+    fireEvent.click(screen.getByText(/^Fruit · /));
     expect(screen.getByText("Bananas")).toBeInTheDocument();
 
     fireEvent.click(screen.getByText("Broccoli").closest("button")!);
-    expect(onOpenPrice).toHaveBeenCalledWith(
-      expect.objectContaining({ identity_key: "product:broccoli" }),
-    );
+    expect(onOpenPrice).toHaveBeenCalledWith("product:broccoli", "CAD", expect.any(String));
   });
 });

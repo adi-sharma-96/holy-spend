@@ -6,12 +6,10 @@ import {
   type CalendarDay,
 } from "../calendar";
 import { categoryIcon } from "../category-icons";
-import { compactDate, fullDate, missingSpend, money, percent, recordedChange, recordedMonth, unitPrice } from "../format";
+import { compactDate, fullDate, missingSpend, money, percent, recordedChange, recordedMonth } from "../format";
 import { Icon, type IconName } from "../icons";
 import { ReceiptBatchPanel } from "./ReceiptBatchPanel";
 import type {
-  BasketMode,
-  BasketProduct,
   DashboardCategory,
   DashboardPeriod,
   ExpenseDashboard,
@@ -21,13 +19,10 @@ import type {
   MerchantSpend,
   NutritionItem,
   NutritionSummary,
-  PersonalBasketIndex,
-  PriceChange,
-  PriceCoverage,
   TrackerSection,
   TransactionListResponse,
 } from "../types";
-import { taxonomyGroupLabel } from "../taxonomy";
+import { PriceWatch, type PriceLoaders } from "./PriceWatch";
 import { ConfirmSheet } from "./ConfirmSheet";
 import { DisplayAmount } from "./Money";
 import { NutritionPanel } from "./NutritionPanel";
@@ -54,7 +49,7 @@ const sectionOptions: Array<{
 
 type LoadStatus = "idle" | "loading" | "ready" | "error";
 
-type Props = {
+type Props = PriceLoaders & {
   dashboard: ExpenseDashboard;
   readOnly?: boolean;
   period: DashboardPeriod;
@@ -83,9 +78,6 @@ type Props = {
   onOpenTransaction: (transaction: ExpenseTransaction) => void;
   onDeleteTransaction?: (transaction: ExpenseTransaction) => void;
   onLoadDayTransactions?: (isoDate: string, currency: string) => Promise<ExpenseTransaction[]>;
-  onOpenPrice: (change: PriceChange) => void;
-  onLoadPersonalBasket?: (currency: string, mode: BasketMode, channel?: Channel) => Promise<PersonalBasketIndex>;
-  onOpenBasketProduct?: (product: BasketProduct) => void;
   priceHistory?: ItemPriceHistory;
   onClosePriceHistory?: () => void;
   onLoadMerchantBreakdown?: (
@@ -420,542 +412,6 @@ function Delta({
   );
 }
 
-function PriceSparkline({ prices }: { prices?: Array<string | number> }) {
-  const values = (prices || []).map(Number).filter((value) => Number.isFinite(value));
-  if (values.length < 2) return <span className="price-spark" aria-hidden="true" />;
-  const minimum = Math.min(...values);
-  const maximum = Math.max(...values);
-  const range = Math.max(maximum - minimum, maximum * 0.02, 0.01);
-  const points = values.map((value, index) => ({
-    x: (index / (values.length - 1)) * 100,
-    y: 27 - ((value - minimum) / range) * 24,
-  }));
-  const last = points[points.length - 1]!;
-  return (
-    <span className="price-spark" aria-hidden="true">
-      <svg viewBox="0 0 100 30" preserveAspectRatio="none">
-        <polyline points={points.map((point) => `${point.x},${point.y}`).join(" ")} />
-        <polyline className="spark-dot" points={`${last.x},${last.y} ${last.x},${last.y}`} />
-      </svg>
-    </span>
-  );
-}
-
-function isPriceDrop(change: PriceChange) {
-  return change.sample_size > 1 && Number(change.delta_percent) < 0;
-}
-
-type Channel = NonNullable<PersonalBasketIndex["channel"]>;
-
-function PriceTools({ title, count, query, setQuery, sort, setSort, deals = false }: {
-  title: string;
-  count: number;
-  query: string;
-  setQuery: (value: string) => void;
-  sort: string;
-  setSort: (value: string) => void;
-  deals?: boolean;
-}) {
-  return (
-    <div className="pw-tools">
-      <div className="pw-line">
-        <strong>{title} · {count}</strong>
-        <select aria-label="Sort products" value={sort} onChange={e => setSort(e.target.value)}>
-          <option value="default">{deals ? "Drops first" : "Biggest impact"}</option>
-          <option value="name">A–Z</option>
-          {deals && <option value="category">Categories</option>}
-        </select>
-      </div>
-      <input type="search" aria-label="Search products" placeholder="Search products" value={query}
-        onChange={e => setQuery(e.target.value)} />
-      {!count && <small>No matching products</small>}
-    </div>
-  );
-}
-
-function PriceCard({
-  change,
-  onOpenPrice,
-}: {
-  change: PriceChange;
-  onOpenPrice: (change: PriceChange) => void;
-}) {
-  const movement =
-    change.delta_amount === null || change.delta_amount === undefined
-      ? undefined
-      : Number(change.delta_amount);
-  const direction =
-    movement === undefined ? "tracking" : movement > 0 ? "up" : movement < 0 ? "down" : "steady";
-  return (
-    <button className={`price-tile ${direction}`} onClick={() => onOpenPrice(change)} type="button">
-      <span className="price-tile-row">
-        <span className={`price-direction ${direction}`}>
-          <Icon
-            name={
-              movement === undefined
-                ? "sparkle"
-                : movement > 0
-                  ? "arrow-up"
-                  : movement < 0
-                    ? "arrow-down"
-                    : "chart"
-            }
-          />
-        </span>
-        <strong className="price-tile-name">{change.label}</strong>
-        {change.sample_size > 1 ? (
-          <Delta value={change.delta_percent} suffix="" />
-        ) : (
-          <span className="delta neutral">Watching</span>
-        )}
-      </span>
-      <span className="price-tile-row price-tile-row-bottom">
-        <small className="price-tile-store">
-          {change.current_merchant || "Latest purchase"} · {compactDate(change.current_date)}
-        </small>
-        <PriceSparkline prices={change.recent_prices} />
-        <strong className="price-tile-price">
-          {unitPrice(change.current_price, change.currency)}
-          <small>/{change.normalized_unit}</small>
-        </strong>
-      </span>
-    </button>
-  );
-}
-
-type DealsListEntry = { label: string; series: Map<string, PriceChange[]> };
-
-function needsProductReview(coverage?: PriceCoverage) {
-  return coverage?.eligible_items === 0 && Boolean(
-    coverage.reasons?.unresolved_identity || coverage.reasons?.unresolved_product_type,
-  );
-}
-
-function PriceReviewPrompt({ onFixMatches }: { onFixMatches?: () => void }) {
-  return (
-    <div className="empty-state price-empty">
-      <Icon name="chart" />
-      <strong>Product matches need review</strong>
-      <span>Confirm the same product and size across purchases to compare prices.</span>
-      {onFixMatches && <button type="button" className="text-button" onClick={onFixMatches}>Fix matches</button>}
-    </div>
-  );
-}
-
-function DealsList(props: { priceChanges: PriceChange[]; currency: string; onOpenPrice: (change: PriceChange) => void }) {
-  const [query, setQuery] = useState("");
-  const [sort, setSort] = useState("default");
-  if (!props.priceChanges.length) return (
-    <div className="empty-state price-empty">
-          <Icon name="chart" />
-          <strong>No trackable prices in {props.currency} yet</strong>
-          <span>
-            Add a line-item count, weight, volume, or package size to start watching it.
-          </span>
-        </div>
-  );
-  const drops = props.priceChanges.filter(isPriceDrop).length;
-  const rows = props.priceChanges.filter(c => c.label.toLowerCase().includes(query.trim().toLowerCase()))
-    .sort((a, b) => sort === "name" ? a.label.localeCompare(b.label)
-      : Number(isPriceDrop(b)) - Number(isPriceDrop(a)) ||
-        (isPriceDrop(a) ? Number(a.delta_percent) - Number(b.delta_percent) : b.current_date.localeCompare(a.current_date)));
-  return (
-    <div className="pw-list">
-      <div className="pw-hero" aria-label="Price Watch insights">
-        <div className="pw-line"><strong>Latest vs previous</strong><small>All channels</small></div>
-        <div className="pw-stat"><b>{drops}</b> price {drops === 1 ? "drop" : "drops"} in your receipts</div>
-        <details><summary>How it works</summary>
-          {props.priceChanges.length} tracked products. Each drop compares the last two recorded unit prices across stores.
-          These are historical purchases. A current offer may differ.
-        </details>
-      </div>
-      <PriceTools title="Tracked prices" count={rows.length} {...{query, setQuery, sort, setSort}} deals />
-      {sort === "category" ? <CategoryDealsList {...props} priceChanges={rows} /> : rows.map(c => (
-        <details className="pw-item" key={c.identity_key + c.normalized_unit}>
-          <summary>
-            <span><strong>{c.label}</strong><small>{c.current_merchant} · {compactDate(c.current_date)}</small></span>
-            <span>{c.sample_size > 1 ? <Delta value={c.delta_percent} /> : "Watching"}
-              <b>{unitPrice(c.current_price, c.currency)}/{c.normalized_unit}</b></span>
-          </summary>
-          {c.previous_price != null && <div>Previous · {unitPrice(c.previous_price, c.currency)}/{c.normalized_unit} · {c.previous_merchant} · {compactDate(c.previous_date)}</div>}
-          {c.sample_size > 1 && <div>Lowest · {unitPrice(c.best_price, c.currency)}/{c.normalized_unit} · {c.best_merchant} · {compactDate(c.best_date)}</div>}
-          <button type="button" className="text-button" onClick={() => props.onOpenPrice(c)}>Receipt prices · All stores</button>
-        </details>
-      ))}
-    </div>
-  );
-}
-
-function CategoryDealsList({
-  priceChanges,
-  currency,
-  onOpenPrice,
-}: {
-  priceChanges: PriceChange[];
-  currency: string;
-  onOpenPrice: (change: PriceChange) => void;
-}) {
-  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
-
-  useEffect(() => {
-    setExpandedGroups(new Set());
-  }, [currency]);
-
-  const entries = useMemo<DealsListEntry[]>(() => {
-    // Group by a fixed, broad taxonomy level (Subcategory, e.g. "Fruit",
-    // "Vegetables", "Milk", "Cheese", "Pulses & Legumes") so every product —
-    // even a category of one — sits under a recognizable, collapsible
-    // heading rather than a narrow, awkward-sounding one (e.g. "Roots &
-    // Tubers") or a flat, ungrouped row.
-    const byLabel = new Map<string, PriceChange[]>();
-    const order: string[] = [];
-    for (const change of priceChanges) {
-      const label = (change.taxonomy_key && taxonomyGroupLabel(change.taxonomy_key)) || "Other";
-      const existing = byLabel.get(label);
-      if (existing) existing.push(change);
-      else {
-        byLabel.set(label, [change]);
-        order.push(label);
-      }
-    }
-    return order.map((label) => {
-      const items = byLabel.get(label)!;
-      const series = new Map<string, typeof items>();
-      for (const item of items) {
-        const group = series.get(item.label);
-        if (group) group.push(item);
-        else series.set(item.label, [item]);
-      }
-      return { label, series };
-    });
-  }, [priceChanges]);
-
-  return (
-    <div className="price-cards">
-      {entries.map((entry) => {
-        const isExpanded = expandedGroups.has(entry.label);
-        return (
-          <div className="price-category-group" key={entry.label}>
-            <button
-              aria-expanded={isExpanded}
-              className="price-category-header"
-              onClick={() =>
-                setExpandedGroups((current) => {
-                  const next = new Set(current);
-                  if (next.has(entry.label)) next.delete(entry.label);
-                  else next.add(entry.label);
-                  return next;
-                })
-              }
-              type="button"
-            >
-              <span>{entry.label}</span>
-              <span>
-                <small>
-                  {entry.series.size} product{entry.series.size === 1 ? "" : "s"}
-                </small>{" "}
-                <Icon name={isExpanded ? "arrow-up" : "arrow-down"} size={14} />
-              </span>
-            </button>
-            {isExpanded && (
-              <div className="price-tile-grid">
-                {Array.from(entry.series, ([label, items]) => {
-                  const cards = items.map((change) => (
-                    <PriceCard
-                      change={change}
-                      onOpenPrice={onOpenPrice}
-                      key={`${change.identity_key}-${change.currency}-${change.normalized_unit}`}
-                    />
-                  ));
-                  return items.length === 1 ? cards : (
-                    <details key={label} style={{ minWidth: 0, overflowWrap: "anywhere" }}>
-                      <summary>{label} · {items.length} separate histories</summary>
-                      {cards}
-                    </details>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        );
-      })}
-
-    </div>
-  );
-}
-
-function points(value: number | string | undefined) {
-  const rounded = Number(Number(value).toFixed(2));
-  return (rounded > 0 ? "+" : "") + rounded.toFixed(2) + " pp";
-}
-
-function PersonalBasketPanel({
-  channel, setChannel,
-  mode,
-  onFixMatches,
-  currency,
-  onLoadPersonalBasket,
-  onOpenBasketProduct,
-}: {
-  currency: string;
-  onFixMatches?: () => void;
-  mode: BasketMode;
-  channel: Channel;
-  setChannel: (channel: Channel) => void;
-  onLoadPersonalBasket: (currency: string, mode: BasketMode, channel?: Channel) => Promise<PersonalBasketIndex>;
-  onOpenBasketProduct: (product: BasketProduct) => void;
-}) {
-  const [attempt, retry] = useState(0);
-  const [index, setIndex] = useState<PersonalBasketIndex>();
-  const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
-  const [expanded, setExpanded] = useState(false);
-  const [sort, setSort] = useState("default");
-  const [query, setQuery] = useState("");
-  const [methodologyOpen, setMethodologyOpen] = useState(false);
-
-  useEffect(() => {
-    setExpanded(false);
-    setMethodologyOpen(false);
-  }, [currency]);
-
-  useEffect(() => {
-    let cancelled = false;
-    setIndex(undefined);
-    setStatus("loading");
-    (channel === "all" ? onLoadPersonalBasket(currency, mode) : onLoadPersonalBasket(currency, mode, channel))
-      .then((result) => {
-        if (!cancelled) {
-          if ((result.channel ?? "all") !== channel || (result.currency && result.currency !== currency) || (result.mode && result.mode !== mode)) {
-            setStatus("error");
-            return;
-          }
-          setIndex(result);
-          setStatus("ready");
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setStatus("error");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [currency, mode, channel, attempt, onLoadPersonalBasket]);
-
-  const overallNumeric =
-    index?.overall_delta_percent !== null && index?.overall_delta_percent !== undefined
-      ? Number(index.overall_delta_percent)
-      : null;
-  const products = index?.products?.filter(p => p.label.toLowerCase().includes(query.trim().toLowerCase()))
-    .sort((a, b) => sort === "name" ? a.label.localeCompare(b.label)
-      : Math.abs(Number(b.contribution_pp)) - Math.abs(Number(a.contribution_pp))) ?? [];
-  const coveredSpend = index ? Number(index.covered_spend) || 0 : 0;
-
-  return (
-    <div className="basket-panel" aria-label={`${currency} personal basket index`}>
-      <div className="pw-line">
-        <strong>{mode === "my_inflation" ? "Same store & channel" : "Across stores"}</strong>
-        <select aria-label="Purchase channel" value={channel} onChange={e => setChannel(e.target.value as Channel)}>
-          <option value="all">All channels</option>
-          <option value="in_store">In store</option>
-          <option value="online">Online + delivery</option>
-        </select>
-      </div>
-      {status === "loading" || status === "idle" ? (
-        <div className="empty-state compact">
-          <Icon name="refresh" />
-          <span>Comparing your repeat purchases…</span>
-        </div>
-      ) : status === "error" ? (
-        <div className="empty-state">
-          <Icon name="refresh" />
-          <strong>This did not load</strong>
-          <button onClick={() => retry(attempt + 1)}>Retry comparison</button>
-          <span>The rest of the tracker is still available.</span>
-        </div>
-      ) : channel !== "all" && index?.product_count === 0 ? (
-        <div className="empty-state"><strong>No repeat matches</strong><span>Try All channels or add more receipts.</span></div>
-      ) : index?.product_count === 0 && needsProductReview(index.comparison_coverage) ? (
-        <PriceReviewPrompt onFixMatches={onFixMatches} />
-      ) : !index || index.product_count === 0 ? (
-        <div className="empty-state">
-          <Icon name="chart" />
-          <strong>Not enough repeat purchases yet</strong>
-          <span>
-            Two comparable purchase dates {mode === "my_inflation" ? "at the same store and channel" : "across stores"} within{" "}
-            {index?.window_days ?? 180} days are needed.
-          </span>
-        </div>
-      ) : index.mode ? (
-        <div className="pw-list">
-          <div className="pw-hero">
-            {index.product_count === 1 ? <strong>{index.products[0]?.label} only · No basket trend</strong> :
-              <div className="pw-stat">
-                <b className={Number(overallNumeric) > 0 ? "rise" : ""}>
-                  {overallNumeric === null ? "—" : (overallNumeric > 0 ? "+" : overallNumeric < 0 ? "−" : "") + percent(overallNumeric)}
-                </b>
-                {mode === "my_inflation" ? "for repeat purchases" : "in what you paid"}
-              </div>}
-            <progress max={100} value={Number(index.coverage_percent)} aria-label="Spend coverage" />
-            <small>{percent(index.coverage_percent)} covered · {index.confidence === "high" ? "High" : "Low"} confidence</small>
-            {!!index.estimated_lines && <small>≈ Includes estimated promo shares</small>}
-            <button type="button" className="text-button" aria-label="How this is calculated"
-              aria-expanded={methodologyOpen} onClick={() => setMethodologyOpen(!methodologyOpen)}>How it works</button>
-            {methodologyOpen && index.mode && (
-              <div className="basket-methodology">
-                <p>{index.window_start} – {index.window_end}</p>
-                <p>First vs last 1–3 dates per series. Dates count equally. Baseline spend sets capped product weights.</p>
-                <p>{mode === "my_inflation" ? "Same retailer, branch when known, and channel. Includes product offers, excludes general basket coupons." : "Includes product offers and documented basket coupons across stores. Shared savings are proportional."}</p>
-                <p>{index.confidence_reasons?.join(" · ")}</p>
-                {Object.entries(index.contributions_pp || {}).map(([category, value]) =>
-                  <div key={category}>{category} · {points(value)}</div>)}
-                {Object.entries(index.comparison_coverage?.reasons || {}).map(([reason, count]) =>
-                  <div key={reason}>{reason.replaceAll("_", " ")} · {count}</div>)}
-              </div>
-            )}
-          </div>
-          <PriceTools title="Products" count={products.length} {...{query, setQuery, sort, setSort}} />
-          {products.map(product => {
-            const trends = product.trends || [];
-            const first = trends[0];
-            return (
-              <details className="pw-item" key={product.identity_key + product.normalized_unit}>
-                <summary>
-                  <span><strong>{product.label}</strong>
-                    <small>{trends.length > 1 ? trends.length + " store comparisons" :
-                      unitPrice(first?.baseline ?? product.baseline_price, currency) + " → " +
-                      unitPrice(first?.current ?? product.current_price, currency) + "/" + product.normalized_unit}</small>
-                  </span>
-                  <Delta value={product.delta_percent} />
-                </summary>
-                <small>{percent(Number(product.weight) * 100)} weight · {points(product.contribution_pp)}</small>
-                {trends.map(trend => (
-                  <div key={trend.scope}>
-                    <strong>{trend.scope}</strong>
-                    {mode === "what_i_paid" && trend.store_mix_changed && <small>Store or channel mix changed</small>}
-                    {trends.length > 1 && <div>{unitPrice(trend.baseline, currency)} → {unitPrice(trend.current, currency)}/{product.normalized_unit}</div>}
-                    <details>
-                      <summary>Comparison dates · {trend.days.length}</summary>
-                      {trend.days.map((d, i) => (
-                        <div key={d.day}>
-                          {i < trend.sample_size ? "Early" : i >= trend.days.length - trend.sample_size ? "Recent" : "Other"} · {d.day} · {unitPrice(Number(d.paid) / Number(d.quantity), currency)}
-                          {d.estimated ? " · ≈ promo" : d.promotion ? " · promo" : ""}
-                          <small>{Number(d.quantity)} {product.normalized_unit} · {d.visits} visit(s) · {d.stores.join(" / ")}</small>
-                        </div>
-                      ))}
-                    </details>
-                  </div>
-                ))}
-                <button type="button" className="text-button" onClick={() => onOpenBasketProduct(product)}>Receipt prices · All stores</button>
-              </details>
-            );
-          })}
-        </div>
-      ) : (
-        <>
-          <div className="basket-hero">
-            <div className="basket-hero-top">
-              <span className="basket-hero-icon">
-                <Icon name="chart" size={14} />
-              </span>
-              <strong>{index.mode ? (mode === "my_inflation" ? "Same store & channel" : "Across stores") : "Legacy · blended prices"}</strong>
-              <button
-                aria-expanded={methodologyOpen}
-                aria-label="How this is calculated"
-                className="basket-info-button"
-                onClick={() => setMethodologyOpen((current) => !current)}
-                type="button"
-              >
-                i
-              </button>
-            </div>
-            {overallNumeric !== null ? (
-              <div className="basket-num">
-                <strong
-                  className={
-                    overallNumeric > 0 ? "up" : overallNumeric < 0 ? "down" : "neutral"
-                  }
-                >
-                  {overallNumeric > 0 ? "+" : overallNumeric < 0 ? "−" : ""}
-                  {percent(index.overall_delta_percent)}
-                </strong>
-                <span>{index.window_start ? `${index.window_start} – ${index.window_end}` : "vs. earliest purchases"}</span>
-              </div>
-            ) : (
-              <p className="empty-copy">Not enough matched purchases to compute a trend yet.</p>
-            )}
-            <p className="basket-note">
-              Based on <strong>{index.product_count}</strong> exact product
-              {index.product_count === 1 ? "" : "s"} covering{" "}
-              <strong>{percent(index.coverage_percent)}</strong> of tracked spend.
-            </p>
-            {!!index.estimated_lines && <p className="basket-note">≈ Includes estimated promo shares</p>}
-            {methodologyOpen && !index.mode && (
-              <div className="basket-methodology">
-                <p>
-                  Compares matched purchases of the same product in the same unit, even across stores.
-                </p>
-                <p>
-                  Weighted by recent spend, with any single product's influence capped so it
-                  can't dominate the headline number.
-                </p>
-                <p>
-                  Compares your earliest purchases against your most recent ones (averaging up
-                  to 3 on each side when you've bought it that often) within the last{" "}
-                  {index.window_days} days — smoothing out a single sale or one-off price.
-                </p>
-              </div>
-            )}
-            <div className="basket-conf-row">
-              <span className={`conf-chip ${index.confidence === "high" ? "high" : "low"}`}>
-                {index.confidence === "high" ? "High confidence" : "Low confidence"}
-              </span>
-            </div>
-          </div>
-
-          <button
-            aria-expanded={expanded}
-            className="basket-expand-button"
-            onClick={() => setExpanded((current) => !current)}
-            type="button"
-          >
-            <span>
-              {expanded ? "Hide" : "See"} the {index.product_count} product
-              {index.product_count === 1 ? "" : "s"}
-            </span>
-            <Icon name={expanded ? "arrow-up" : "arrow-down"} size={14} />
-          </button>
-
-          {expanded && (
-            <div className="basket-list">
-              {index.products.map((product) => {
-                const share = coveredSpend > 0 ? (Number(product.spend_amount) / coveredSpend) * 100 : 0;
-                return (
-                  <button
-                    className="basket-item"
-                    key={product.identity_key}
-                    onClick={() => onOpenBasketProduct(product)}
-                    type="button"
-                  >
-                    <span className="basket-item-copy">
-                      <strong>{product.label}</strong>
-                      <small>
-                        {product.merchant_name ? `at ${product.merchant_name} · ` : ""}
-                        {percent(share)} of basket spend
-                      </small>
-                    </span>
-                    <Delta value={product.delta_percent} suffix="" />
-                    <Icon name="chevron" size={14} />
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
-
 function MerchantBreakdownPanel({
   currency,
   period,
@@ -1229,9 +685,8 @@ export function Overview({
   onOpenTransaction,
   onDeleteTransaction = () => undefined,
   onLoadDayTransactions,
-  onOpenPrice,
   onLoadPersonalBasket,
-  onOpenBasketProduct = () => undefined,
+  onLoadPriceHistory,
   priceHistory,
   onClosePriceHistory = () => undefined,
   onLoadMerchantBreakdown,
@@ -1255,8 +710,6 @@ export function Overview({
   const [trendView, setTrendView] = useState<"months" | "calendar">(
     initialTrendView ?? "months",
   );
-  const [channel, setChannel] = useState<Channel>("all");
-  const [priceView, setPriceView] = useState<"deals" | "inflation" | "paid">("deals");
   const [breakdownView, setBreakdownView] = useState<"categories" | "merchants">("categories");
   const [confirmTarget, setConfirmTarget] = useState<ExpenseTransaction>();
   const [breakdownStack, setBreakdownStack] = useState<
@@ -1312,10 +765,6 @@ export function Overview({
   }
   const activeTotal =
     dashboard.totals.find((total) => total.currency === currency) || dashboard.totals[0];
-  const priceChanges = useMemo(
-    () => dashboard.price_changes.filter((change) => change.currency === pricesCurrency),
-    [pricesCurrency, dashboard.price_changes],
-  );
   const listedTransactions = transactions?.transactions || [];
   const hasMoreTransactions =
     Boolean(transactions) &&
@@ -1781,68 +1230,9 @@ export function Overview({
               onClose={onClosePriceHistory}
             />
           ) : (
-            <>
-              <div className="panel-heading">
-                <h2>Price Watch</h2>
-                {dashboard.totals.length > 1 && (
-                  <div className="trend-currencies" aria-label="Price Watch currency">
-                    {dashboard.totals.map((total) => (
-                      <button
-                        className={pricesCurrency === total.currency ? "active" : ""}
-                        key={total.currency}
-                        onClick={() => setPricesCurrency(total.currency)}
-                        type="button"
-                      >
-                        {total.currency}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <div className="price-view-bar">
-                <div className="view-toggle" role="group" aria-label="Price Watch view">
-                  <button
-                    className={priceView === "deals" ? "active" : ""}
-                    onClick={() => setPriceView("deals")}
-                    type="button"
-                  >
-                    Deals
-                  </button>
-                  <button
-                    className={priceView === "inflation" ? "active" : ""}
-                    onClick={() => setPriceView("inflation")}
-                    type="button"
-                  >
-                    My Inflation
-                  </button>
-                  <button type="button" className={priceView === "paid" ? "active" : ""}
-                    onClick={() => setPriceView("paid")}>What I Paid</button>
-                </div>
-              </div>
-              {priceView !== "deals" ? (
-                onLoadPersonalBasket ? (
-                  <PersonalBasketPanel
-                    key={pricesCurrency + priceView + channel}
-                    channel={channel} setChannel={setChannel}
-                    mode={priceView === "paid" ? "what_i_paid" : "my_inflation"}
-                    onFixMatches={onFixMatches}
-                    currency={pricesCurrency}
-                    onLoadPersonalBasket={onLoadPersonalBasket}
-                    onOpenBasketProduct={onOpenBasketProduct}
-                  />
-                ) : null
-              ) : !priceChanges.length && needsProductReview(dashboard.price_coverage) ? (
-                <PriceReviewPrompt onFixMatches={onFixMatches} />
-              ) : (
-            <>
-              <DealsList key={pricesCurrency}
-                currency={pricesCurrency}
-                priceChanges={priceChanges}
-                onOpenPrice={onOpenPrice}
-              />
-            </>
-              )}
-            </>
+            <PriceWatch dashboard={dashboard} currency={pricesCurrency} setCurrency={setPricesCurrency}
+              onLoadPersonalBasket={onLoadPersonalBasket} onLoadPriceHistory={onLoadPriceHistory}
+              onFixMatches={onFixMatches}/>
           )}
         </section>
       )}

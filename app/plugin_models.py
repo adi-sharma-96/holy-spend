@@ -510,6 +510,7 @@ class ItemPriceHistoryRequest(BaseModel):
 
 
 class ItemPricePoint(BaseModel):
+    purchase_channel: str | None = None
     transaction_id: UUID
     transaction_item_id: UUID
     transaction_date: date
@@ -617,6 +618,7 @@ class PriceTrend(BaseModel):
 
 
 class BasketProduct(BaseModel):
+    taxonomy_key: str | None = None
     trends: list[PriceTrend] = Field(default_factory=list)
     weight: Decimal | None = None
     contribution_pp: Decimal | None = None

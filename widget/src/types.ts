@@ -234,10 +234,13 @@ export type DashboardInsight = {
 export type BasketMode = "my_inflation" | "what_i_paid";
 
 export type BasketProduct = {
+  taxonomy_key?: string | null;
   weight?: string | number;
   contribution_pp?: number | string;
   trends?: Array<{
     scope: string;
+    change: string | number;
+    reference: string | number;
     store_mix_changed?: boolean | null;
     sample_size: number;
     baseline: string;
@@ -348,6 +351,7 @@ export type TransactionListResponse = {
 export type TrackerSection = "overview" | "transactions" | "trends" | "prices" | "nutrition";
 
 export type ItemPricePoint = {
+  purchase_channel?: string | null;
   transaction_id: string;
   transaction_item_id: string;
   transaction_date: string;

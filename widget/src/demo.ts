@@ -1053,7 +1053,7 @@ export async function demoCallTool(
         overall_delta_percent: change, confidence_reasons: ["Few products", "Single-date samples"],
         products: [{ ...demoPersonalBasket.products[0], currency, merchant_name: null,
           weight: "1", contribution_pp: change, delta_percent: change, current_price: current, spend_amount: spend,
-          trends: [{ scope: pooled ? "Across stores" : early, sample_size: 1, baseline: "8.00", current,
+          trends: [{ scope: pooled ? "Across stores" : early, sample_size: 1, baseline: "8.00", current, change: Number(change) / 100, reference: "8.00",
             days: [
               { day: "2026-05-05", quantity: "1", paid: "8.00", visits: 1, stores: [early], promotion: false },
               { day: "2026-07-15", quantity: "1", paid: current, visits: 1, stores: [recent], promotion: true },

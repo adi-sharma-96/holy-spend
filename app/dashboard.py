@@ -1208,7 +1208,7 @@ class DashboardRepository:
             select {self._repeat_columns} pv.canonical_name as variant_name,
                    i.raw_name,
                    t.id as transaction_id, i.id as transaction_item_id,
-                   t.transaction_date,
+                   t.transaction_date, t.purchase_channel,
                    coalesce(t.merchant_name_normalized, t.merchant_name_raw) as merchant_name,
                    i.normalized_name, i.brand, i.concept_id, i.variant_id,
                    node.stable_key as taxonomy_key, node.name as taxonomy_name,

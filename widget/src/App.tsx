@@ -34,7 +34,6 @@ import type {
   NutritionSummary,
   BasketMode,
   PersonalBasketIndex,
-  PriceChange,
   TrackerSection,
   ToolResult,
   TransactionListResponse,
@@ -770,6 +769,13 @@ export function App() {
     return true;
   }
 
+  const loadWatchHistory = useCallback(async (identity_key: string, currency: string, normalized_unit: string) => {
+    const result = await callTool("get_item_price_history", {
+      request: { identity_key, currency, normalized_unit, limit: 36 },
+    });
+    return structured<ItemPriceHistory>(result);
+  }, []);
+
   async function openPriceHistory(
     identityKey: string,
     currency?: string,
@@ -1075,17 +1081,8 @@ export function App() {
             onOpenTransaction={(transaction) => void openTransaction(transaction)}
             onDeleteTransaction={(transaction) => void deleteFromActivity(transaction)}
             onLoadDayTransactions={loadDayTransactions}
-            onOpenPrice={(change: PriceChange) =>
-              void openPriceHistory(change.identity_key, change.currency, change.normalized_unit)
-            }
+            onLoadPriceHistory={loadWatchHistory}
             onLoadPersonalBasket={loadPersonalBasket}
-            onOpenBasketProduct={(product) =>
-              void openPriceHistory(
-                `basket:${product.identity_key}`,
-                product.currency,
-                product.normalized_unit,
-              )
-            }
             priceHistory={priceHistory}
             onClosePriceHistory={() => setPriceHistory(undefined)}
             onLoadMerchantBreakdown={loadMerchantBreakdown}

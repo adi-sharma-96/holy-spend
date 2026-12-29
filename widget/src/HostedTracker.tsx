@@ -15,7 +15,6 @@ import type {
   DashboardPeriod,
   ExpenseDashboard,
   ExpenseSnapshot,
-  ItemPriceHistory,
   NutritionItem,
   NutritionSummary,
   TrackerSection,
@@ -128,7 +127,6 @@ function HostedDashboard({ data }: { data: TrackerData }) {
   const [transactionStatus, setTransactionStatus] = useState<LoadStatus>("idle");
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>("all");
   const [expense, setExpense] = useState<ExpenseSnapshot>();
-  const [history, setHistory] = useState<ItemPriceHistory>();
   const [inspectCurrency, setInspectCurrency] = useState<string>();
   const [error, setError] = useState("");
 
@@ -186,15 +184,6 @@ function HostedDashboard({ data }: { data: TrackerData }) {
     }
   };
 
-  const openPrice = async (key: string, currency: string, unit?: string) => {
-    setError("");
-    try {
-      setHistory(await data.prices(key, currency, unit));
-    } catch {
-      setError("Price history could not load.");
-    }
-  };
-
   const loadDay = useCallback(async (day: string, currency: string) => {
     const response = await data.transactions({ start_date: day, end_date: day, currency, status: "confirmed", limit: 100 });
     return response.transactions.filter((row) => row.transaction_type === "expense" || row.transaction_type === "refund");
@@ -248,11 +237,8 @@ function HostedDashboard({ data }: { data: TrackerData }) {
         onLoadDayTransactions={loadDay}
         onLoadMerchantBreakdown={(currency, selectedPeriod) => data.merchants(selectedPeriod, currency)}
         onLoadMerchantTransactions={loadMerchantTransactions}
-        onOpenPrice={(change) => void openPrice(change.identity_key, change.currency, change.normalized_unit)}
-        priceHistory={history}
-        onClosePriceHistory={() => setHistory(undefined)}
+        onLoadPriceHistory={data.prices}
         onLoadPersonalBasket={data.basket}
-        onOpenBasketProduct={(product) => void openPrice(`basket:${product.identity_key}`, product.currency, product.normalized_unit)}
         nutritionStatus={nutritionStatus}
         nutritionSummary={nutrition?.currency === selectedCurrency ? nutrition : undefined}
         nutritionItem={nutritionItem}

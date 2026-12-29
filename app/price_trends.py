@@ -438,6 +438,7 @@ def build_index(
             BasketProduct(
                 identity_key=f"{row['product_identity_key']}@{row['normalized_unit']}",
                 label=product_label(lines),
+                taxonomy_key=row.get("taxonomy_key"),
                 currency=currency,
                 normalized_unit=row["normalized_unit"],
                 trends=series,
