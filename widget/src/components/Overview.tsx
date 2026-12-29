@@ -757,10 +757,11 @@ function PersonalBasketPanel({
               {index.product_count === 1 ? "" : "s"} covering{" "}
               <strong>{percent(index.coverage_percent)}</strong> of tracked spend.
             </p>
+            {!!index.estimated_lines && <p className="basket-note">≈ Includes estimated promo shares</p>}
             {methodologyOpen && index.mode && (
               <div className="basket-methodology">
                 <p>First vs last 1–3 dates per series. Dates count equally. Baseline spend sets capped product weights.</p>
-                <p>{mode === "my_inflation" ? "Same retailer, branch when known, and channel." : "Store changes and promotions can move prices."}</p>
+                <p>{mode === "my_inflation" ? "Same retailer, branch when known, and channel. Includes product offers, excludes general basket coupons." : "Includes product offers and documented basket coupons across stores. Shared savings are proportional."}</p>
                 <p>{index.confidence_reasons?.join(" · ")}</p>
                 {Object.entries(index.contributions_pp || {}).map(([category, value]) =>
                   <div key={category}>{category} · {points(value)}</div>)}
@@ -820,7 +821,7 @@ function PersonalBasketPanel({
                         {trend.days.map((d, i) => (
                           <div key={d.day}>
                             {i < trend.sample_size ? "Early" : i >= trend.days.length - trend.sample_size ? "Recent" : "Other"} · {d.day} · {unitPrice(Number(d.paid) / Number(d.quantity), currency)}
-                            {d.promotion ? " · promo" : ""}
+                            {d.estimated ? " · ≈ promo" : d.promotion ? " · promo" : ""}
                             <small>{Number(d.quantity)} {product.normalized_unit} · {d.visits} visit(s) · {d.stores.join(" / ")}</small>
                           </div>
                         ))}

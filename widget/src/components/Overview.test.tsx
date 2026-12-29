@@ -460,12 +460,13 @@ describe("Overview", () => {
     expect(onOpenBasketProduct).toHaveBeenCalledWith(basketIndex.products[0]);
 
     onLoadPersonalBasket.mockResolvedValueOnce({ ...basketIndex, mode: "my_inflation" })
-      .mockResolvedValueOnce({ ...basketIndex, mode: "what_i_paid", contributions_pp: { fuel: "-0.001" } });
+      .mockResolvedValueOnce({ ...basketIndex, mode: "what_i_paid", estimated_lines: 2, contributions_pp: { fuel: "-0.001" } });
     fireEvent.click(screen.getByRole("button", { name: "What I Paid" }));
     fireEvent.click(await screen.findByRole("button", { name: "Retry comparison" }));
     expect(onLoadPersonalBasket).toHaveBeenLastCalledWith("CAD", "what_i_paid");
     expect(await screen.findByText("Across stores")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "How this is calculated" }));
+    expect(screen.getByText(/Includes estimated promo shares/)).toBeInTheDocument();
     expect(screen.getByText("fuel · 0.00 pp")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Deals" }));

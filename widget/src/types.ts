@@ -242,7 +242,7 @@ export type BasketProduct = {
     sample_size: number;
     baseline: string;
     current: string;
-    days: Array<{ day: string; quantity: string; paid: string; visits: number; stores: string[]; promotion: boolean }>;
+    days: Array<{ day: string; quantity: string; paid: string; visits: number; stores: string[]; promotion: boolean; estimated?: boolean }>;
   }>;
   identity_key: string;
   label: string;
@@ -269,6 +269,7 @@ export type PersonalBasketIndex = {
   mode?: BasketMode;
   window_start?: string;
   window_end?: string;
+  estimated_lines?: number;
   confidence_reasons?: string[];
   contributions_pp?: Record<string, string | number>;
   comparison_coverage?: PriceCoverage;

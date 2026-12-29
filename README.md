@@ -248,6 +248,16 @@ Apply migrations in numerical order through 0041, then apply supabase/migrations
 
 Price Watch keeps historical Deals separate from two 180-day comparisons. My Inflation matches retailer and channel. What I Paid pools stores and channels, so promotions and switches can affect it. Neither is annualized. The baskets can differ.
 
+Both views include documented product discounts. Only What I Paid includes general basket coupons. Fees, payment credits and delivery waivers do not reduce merchandise prices. The coverage denominator follows the same discount policy as each view. Unknown allocations remain excluded from comparisons.
+
+On new receipt and email drafts, add the optional `promotion` field to a discount or coupon adjustment only for additional, documented savings. For example, a $3 brand offer applying only to the first and third purchase lines can be recorded as
+
+```json
+{"type":"coupon","amount":"3.00","promotion":{"scope":"product","eligible":[0,2],"evidence":"Save $3 on eligible brand purchases over $15"}}
+```
+
+Use zero-based positions in the full items array. Use `basket` for general offers with every eligible position and `fee` with an empty list for verified fee offsets. Enter the credit actually applied after thresholds and caps. Never repeat savings already reflected in net line amounts. Shared product credits are allocated first, then basket credits against remaining eligible prices. Proportional shares use whole cents and are marked as estimates. Changed receipt lines invalidate the allocation. Existing receipts without documented scope are not assigned guessed terms.
+
 Before upgrading from 0043, apply 0044_green_bell_peppers.sql and 0045_price_store_aliases.sql in order from supabase/migrations. Run scripts/verify_p4_rollout.sql before switching traffic. The comparison queries require the new table even when there are no store mappings. Both migrations leave purchase history unchanged.
 
 Existing hosted tracker installations need the read-only column grants in `supabase/bootstrap/003_hosted_price_trends.sql` before upgrading. Run that file with psql in a single transaction with ON_ERROR_STOP enabled. Fresh hosted setup includes it automatically. Skip this step if hosted tracking is disabled.

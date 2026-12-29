@@ -11,6 +11,7 @@ from app.measurements import normalize_unit
 from app.personal_basket import exact_basket_identity
 from app.plugin_models import BasketMode, BasketProduct, PersonalBasketIndex, PriceDay, PriceTrend
 from app.product_evidence import ItemEvidence, decide_comparison, readiness_reasons
+from app.promotions import allocate
 from app.purchase_quantity import purchase_measurement
 
 Row = dict[str, Any]
@@ -34,16 +35,17 @@ def read_purchases(conn: Any, params: Row, repeat: str) -> list[Row]:
                t.id as transaction_id, t.transaction_date, t.currency, t.purchase_channel, t.provider_key,
                coalesce(t.merchant_name_normalized,t.merchant_name_raw) as merchant,
                t.merchant_name_raw as observed_store,
-               t.discount_amount,
+               t.discount_amount, t.subtotal_amount as receipt_subtotal, t.fee_amount as receipt_fees,
                (select coalesce(sum(a.amount),0) from transaction_adjustments a
                 where a.user_id=t.user_id and a.transaction_id=t.id and a.item_id is null
                 and a.affects_total and a.type='fee' and a.subtype='delivery_fee') as delivery_fee,
                (select coalesce(sum(d.line_discount_amount),0) from transaction_items d
                 where d.user_id=t.user_id and d.transaction_id=t.id) as line_savings,
                (select jsonb_agg(jsonb_build_object('item_id',a.item_id,'amount',a.amount::text,
-                       'subtype',a.subtype))
+                       'subtype',a.subtype,'proof',a.metadata->'price_promotion'))
                 from transaction_adjustments a where a.user_id=t.user_id and a.transaction_id=t.id
-                and a.affects_total and a.type in ('discount','coupon')) as discounts,
+                and (a.affects_total or (a.metadata->>'normalization'='summary_discount_authoritative'
+                     and a.metadata ? 'price_promotion')) and a.type in ('discount','coupon')) as discounts,
                exists (select 1 from transaction_adjustments a
                        where a.user_id=t.user_id and a.transaction_id=t.id and a.type='refund'
                        and (a.item_id is null or a.item_id=i.id))
@@ -70,7 +72,40 @@ def read_purchases(conn: Any, params: Row, repeat: str) -> list[Row]:
         resolve_stores(rows, aliases)
     for row in rows:
         row["unallocated_discount"] = discount_unknown(row)
+    scoped = {r["transaction_id"] for r in rows if any(e.get("proof") for e in r.get("discounts") or [])}
+    if scoped:
+        # Include even ineligible and non-trackable purchases in the denominator.
+        details = conn.execute("""
+            select transaction_id, id, raw_name, item_role, quantity, line_total_amount,
+                   line_discount_amount, line_tax_amount, line_fee_amount
+              from transaction_items where user_id=%s and transaction_id=any(%s)
+        """, (params["user_id"], list(scoped))).fetchall()
+        snapshots: dict[Any, dict[str, list[str]]] = defaultdict(dict)
+        for item in details:
+            snapshots[item["transaction_id"]][str(item["id"])] = [
+                item["raw_name"] or "", str(item["item_role"]), str(Decimal(item["quantity"] or 0).normalize()),
+                *(format(Decimal(item[k] or 0), ".2f") for k in
+                  ("line_total_amount", "line_discount_amount", "line_tax_amount", "line_fee_amount"))]
+        apply_promotions(rows, snapshots)
     return rows
+
+
+def apply_promotions(rows: list[Row], snapshots: dict[Any, dict[str, list[str]]]) -> None:
+    plans: dict[Any, dict[str, tuple[int, int, bool]]] = {}
+    for row in rows:
+        tid = row["transaction_id"]
+        if tid not in snapshots:
+            continue
+        if tid not in plans:
+            try:
+                plans[tid] = allocate(row, snapshots[tid])
+            except (ValueError, TypeError, KeyError, ArithmeticError):
+                plans[tid] = {}
+        row.pop('promotion_plan', None)
+        plan = plans[tid].get(str(row["id"]))
+        row["unallocated_discount"] = plan is None
+        if plan:
+            row["promotion_plan"] = plan
 
 
 def discount_unknown(row: Row) -> bool:
@@ -227,7 +262,8 @@ def sample(lines: list[Row], label: str) -> PriceTrend:
             paid=sum((r["paid"] for r in group), ZERO),
             visits=len({r["transaction_id"] for r in group}),
             stores=sorted({r["scope"] for r in group}),
-            promotion=any(Decimal(r.get("line_discount_amount") or 0) > 0 for r in group),
+            estimated=any(r.get("estimated") for r in group),
+            promotion=any(r.get("applied_credit") or Decimal(r.get("line_discount_amount") or 0) > 0 for r in group),
         )
         for day, group in sorted(by_date.items())
     ]
@@ -307,6 +343,7 @@ def build_index(
             coverage.excluded_spend += row["paid"]
             coverage.reasons[reason] = coverage.reasons.get(reason, 0) + 1
         else:
+            index.estimated_lines += int(row["estimated"])
             coverage.eligible_items += 1
             coverage.eligible_spend += row["paid"]
             visits.add(row["transaction_id"])
@@ -327,10 +364,17 @@ def build_index(
             continue
         seen.add(source["id"])
         row: Row = dict(source, paid=amount(source))
-        index.total_tracked_spend += row["paid"]
         row["scope"], problem = scope(row)
         row["scope_problem"] = problem
         reason = exclusion(row) or (problem if mode == "my_inflation" else "")
+        # Validate printed arithmetic before applying any additional order credit.
+        product_credit, basket_credit, shared = row.get("promotion_plan", (0, 0, False))
+        pooled = mode == "what_i_paid"
+        credit = product_credit + (basket_credit if pooled else 0)
+        row["paid"] -= Decimal(credit) / 100
+        row["estimated"] = bool((shared and product_credit) or (pooled and basket_credit))
+        row["applied_credit"] = credit
+        index.total_tracked_spend += row["paid"]
         if reason:
             account(row, reason)
             continue
@@ -418,6 +462,8 @@ def build_index(
     if any(w >= CAP for w in shares.values()):
         reasons.append("concentrated basket")
     reasons.extend(k for k, v in risks.items() if v > Decimal("0.5"))
+    if index.estimated_lines:
+        reasons.append("estimated promotion shares")
     index.confidence = "low" if reasons else "high"
     title = "My Inflation" if mode == "my_inflation" else "What I Paid"
     result = "Insufficient repeat history" if seen else "No purchases"
@@ -425,5 +471,7 @@ def build_index(
         index.overall_delta_percent = headline.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP) or ZERO
         result = f"{index.overall_delta_percent:.1f}% · {len(shares)} products · {index.coverage_percent:.1f}% covered"
         result += f" · {index.confidence} confidence"
+    if index.estimated_lines:
+        result += f" · {index.estimated_lines} estimated promo allocations"
     index.summary = f"{title} · {currency} · {start} to {end} · {result}"
     return index

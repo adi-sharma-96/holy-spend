@@ -298,7 +298,12 @@ def create_mcp_server(settings: Settings) -> FastMCP[None]:
         "Holy Spend",
         instructions=(
             "Read the file visually. Recheck merchant, date, currency, charged lines and total, then ask once "
-            "for all unresolved essentials. Never invent discounts. Preserve raw text, delivered variants, "
+            "for all unresolved essentials. Never invent discounts. For an additional discount or coupon, use "
+            "promotion.scope product (item, multi-buy or brand), basket (general coupon), or fee only with "
+            "specific terms. Include promotion.evidence and every eligible zero-based purchase index in "
+            "promotion.eligible ([] for fees). Use actual capped savings, never a guessed percentage. "
+            "Do not reapply net savings or count payments as discounts. Ask once about unclear scope, "
+            "otherwise omit promotion. Preserve raw text, delivered variants, "
             "brand, package sizes/counts, quantities, printed bases and field_provenance when available. "
             "Leave unknown enrichment blank. Never present inference as owner confirmation. "
             "Use capture_receipt once for one clear original purchase. No taxonomy or validation call needed. "

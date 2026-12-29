@@ -23,6 +23,7 @@ from app.plugin_models import (
     MutationResult,
     ReceiptSnapshot,
 )
+from app.promotions import bind, cents
 from app.receipt_details import require_receipt_details
 from app.receipt_files import ReceiptRepository
 from app.receipt_learning import Choice, apply_products, digest, owner_lock, persist, prepare, preview, progress, record
@@ -284,6 +285,15 @@ class ExpenseApplicationService:
                     raise ValidationReferenceError(
                         f"Adjustment item_index {adjustment.item_index} is outside the items list"
                     ) from error
+            metadata = dict(adjustment.metadata)
+            if adjustment.promotion:
+                try:
+                    metadata["price_promotion"] = {
+                        **bind(adjustment.promotion, request.draft.items, transaction.items),
+                        "credit_cents": cents(abs(adjustment.amount)),
+                    }
+                except ValueError as exc:
+                    raise ValidationReferenceError(str(exc)) from exc
             self.transactions.add_adjustment(
                 transaction.id,
                 TransactionAdjustmentCreate(
@@ -294,7 +304,7 @@ class ExpenseApplicationService:
                     description=adjustment.description,
                     raw_label=adjustment.raw_label,
                     affects_total=adjustment.affects_total,
-                    metadata=adjustment.metadata,
+                    metadata=metadata,
                     correction_reason=correction_reason,
                 ),
             )
@@ -306,5 +316,9 @@ class ExpenseApplicationService:
             mode="json",
             exclude={"client_request_id"},
         )
+        # Preserve pre-promotion request hashes for retries of saved receipts.
+        for adjustment in canonical["draft"]["adjustments"]:
+            if adjustment.get("promotion") is None:
+                adjustment.pop("promotion", None)
         encoded = json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode("utf-8")
         return hashlib.sha256(encoded).hexdigest()

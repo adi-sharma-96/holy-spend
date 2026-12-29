@@ -32,11 +32,13 @@ from app.models import (
     ValidationIssue,
     normalize_currency,
 )
+from app.promotions import Promotion
 
 
 class ExpenseDraftAdjustment(BaseModel):
     """Draft adjustment with a stable item position instead of a database ID."""
 
+    promotion: Promotion | None = None
     item_index: int | None = Field(default=None, ge=0)
     type: AdjustmentType
     subtype: AdjustmentSubtype | None = None
@@ -48,6 +50,15 @@ class ExpenseDraftAdjustment(BaseModel):
 
     @model_validator(mode="after")
     def validate_subtype(self) -> ExpenseDraftAdjustment:
+        if "price_promotion" in self.metadata:
+            raise ValueError("Use promotion for discount scope")
+        if self.promotion:
+            indices = self.promotion.eligible
+            if (self.type not in (AdjustmentType.DISCOUNT, AdjustmentType.COUPON)
+                    or self.item_index is not None or not self.amount
+                    or (self.promotion.scope == "fee") != (not indices)
+                    or len(set(indices)) != len(indices) or any(i < 0 for i in indices)):
+                raise ValueError("Invalid promotion scope or eligible lines")
         TransactionAdjustmentCreate(
             type=self.type,
             subtype=self.subtype,
@@ -90,6 +101,14 @@ class ExpenseDraftInput(BaseModel):
     @classmethod
     def uppercase_currency(cls, value: str) -> str:
         return normalize_currency(value)
+
+    @model_validator(mode="after")
+    def validate_promotion_targets(self) -> ExpenseDraftInput:
+        for adj in self.adjustments:
+            if adj.promotion and any(i >= len(self.items) or self.items[i].item_role != "purchase"
+                                     for i in adj.promotion.eligible):
+                raise ValueError("Promotion targets must be purchase lines")
+        return self
 
     def transaction_payload(self) -> TransactionDraftCreate:
         return TransactionDraftCreate(
@@ -568,6 +587,7 @@ class PersonalBasketRequest(BaseModel):
 
 
 class PriceDay(BaseModel):
+    estimated: bool = False
     day: date
     quantity: Decimal
     paid: Decimal
@@ -606,6 +626,7 @@ class BasketProduct(BaseModel):
 
 
 class PersonalBasketIndex(BaseModel):
+    estimated_lines: int = 0
     version: int = 1
     mode: BasketMode | None = None
     window_start: date | None = None

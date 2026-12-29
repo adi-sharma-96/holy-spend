@@ -227,3 +227,98 @@ def test_flat_contributions_are_plain_decimal_for_mcp() -> None:
     for product in result.model_dump(mode="json")["products"]:
         assert product["contribution_pp"] == "0"
     assert result.model_dump(mode="json")["contributions_pp"] == {"grocery": "0"}
+
+
+def test_promotion_receipt_to_both_views() -> None:
+    from uuid import UUID
+
+    from app.models import TransactionItem
+    from app.plugin_models import ExpenseDraftInput
+    from app.price_trends import apply_promotions
+    from app.promotions import bind, signature
+
+    draft = ExpenseDraftInput.model_validate(
+        dict(
+            source_type="receipt",
+            transaction_date=END,
+            total_amount="24",
+            subtotal_amount="30",
+            discount_amount="6",
+            items=[
+                dict(raw_name=name, category_slug="groceries", quantity=1, line_total_amount=price)
+                for name, price in [("Apple", 10), ("Pear", 5), ("Other", 15)]
+            ],
+            adjustments=[
+                dict(
+                    type="discount",
+                    amount=-3,
+                    promotion=dict(scope="product", eligible=[0, 1], evidence="$3 off fruit"),
+                ),
+                dict(
+                    type="coupon", amount=3, promotion=dict(scope="basket", eligible=[0, 1, 2], evidence="$3 off order")
+                ),
+            ],
+        )
+    )
+    saved = [
+        TransactionItem.model_construct(id=UUID(int=i), **item.model_dump()) for i, item in enumerate(draft.items, 1)
+    ]
+    lines = {str(item.id): signature(item) for item in saved}
+    entries = [
+        dict(amount=adj.amount, proof=dict(bind(adj.promotion, draft.items, saved[::-1]), credit_cents=300))
+        for adj in draft.adjustments
+        if adj.promotion
+    ]
+    # The other two lines remain in the allocation base even when absent from the index.
+    first = line(1, "A", 10)
+    second = line(
+        2, "A", 10, id=saved[0].id, receipt_subtotal=30, discount_amount=6, discounts=entries, unallocated_discount=True
+    )
+    snapshots = {second["transaction_id"]: lines}
+    apply_promotions([second], snapshots)
+    assert second["promotion_plan"] == (200, 89, True)
+    from app.plugin_models import BasketMode
+
+    cases: list[tuple[BasketMode, Decimal]] = [("my_inflation", Decimal("8")), ("what_i_paid", Decimal("7.11"))]
+    for mode, paid in cases:
+        result = build_index([first, second], mode, "CAD", END)
+        assert result.covered_spend == 10 + paid
+        assert result.estimated_lines == 1 and result.products[0].trends[0].days[-1].estimated
+        assert "estimated" in str(result.summary)
+    assert second["line_total_amount"] == 10
+    for bad in (dict(discount_amount=7), dict(receipt_subtotal=29), dict(discounts=entries + [dict(amount=1)])):
+        changed = {**second, **bad}
+        apply_promotions([changed], snapshots)
+        assert changed["unallocated_discount"] and "promotion_plan" not in changed
+    apply_promotions([second], {second["transaction_id"]: dict(list(lines.items())[1:])})
+    assert second["unallocated_discount"]
+
+
+def test_basket_only_is_estimated_in_pooled_mode() -> None:
+    rows = [line(1, "A", 10), line(2, "A", 10, promotion_plan=(0, 200, False))]
+    same = build_index(rows, "my_inflation", "CAD", END)
+    pooled = build_index(rows, "what_i_paid", "CAD", END)
+    assert same.overall_delta_percent == 0 and same.estimated_lines == 0
+    assert pooled.overall_delta_percent == -20 and pooled.estimated_lines == 1
+
+
+def test_promotion_remainder_and_fee_guards() -> None:
+    from app.promotions import allocate, split
+
+    assert split(2, {"c": 100, "b": 100, "a": 100}) == {"a": 1, "b": 1, "c": 0}
+    lines = {"a": ["A", "purchase", "1", "10.00", "0.00", "0.00", "0.00"]}
+    proof = dict(credit_cents=200, scope="fee", targets=[], lines=lines, evidence="Service fee waived")
+    row = dict(discounts=[dict(amount=2, proof=proof)], receipt_subtotal=10, receipt_fees=2, discount_amount=2)
+    assert allocate(row, lines) == {"a": (0, 0, False)}
+    with pytest.raises(ValueError):
+        allocate(dict(row, receipt_fees=1), lines)
+
+
+@pytest.mark.parametrize("targets", [[], [-1], [1, 1], ["1"]])
+def test_invalid_promotion_targets(targets: list[Any]) -> None:
+    from app.plugin_models import ExpenseDraftAdjustment
+
+    with pytest.raises(ValidationError):
+        ExpenseDraftAdjustment.model_validate(
+            dict(type="discount", amount=2, promotion=dict(scope="basket", eligible=targets, evidence="printed coupon"))
+        )
