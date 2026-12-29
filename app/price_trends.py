@@ -9,7 +9,7 @@ from typing import Any
 from app.catalogue import MULTIPLIER, SIZE, compare, resolve, variant_conflict
 from app.measurements import normalize_unit
 from app.personal_basket import exact_basket_identity
-from app.plugin_models import BasketMode, BasketProduct, PersonalBasketIndex, PriceDay, PriceTrend
+from app.plugin_models import BasketChannel, BasketMode, BasketProduct, PersonalBasketIndex, PriceDay, PriceTrend
 from app.product_evidence import ItemEvidence, decide_comparison, readiness_reasons
 from app.promotions import allocate
 from app.purchase_quantity import purchase_measurement
@@ -315,11 +315,13 @@ def build_index(
     min_products: int = 8,
     min_coverage: Decimal = Decimal(50),
     audit: list[Row] | None = None,
+    channel: BasketChannel = "all",
 ) -> PersonalBasketIndex:
     start = end - timedelta(days=179)
     index = PersonalBasketIndex(
         version=2,
         mode=mode,
+        channel=channel,
         currency=currency,
         window_days=180,
         window_start=start,
@@ -361,6 +363,10 @@ def build_index(
         ):
             continue
         if source["currency"] != currency or not start <= source["transaction_date"] <= end or source["id"] in seen:
+            continue
+        if channel == "in_store" and source.get("purchase_channel") != "in_store":
+            continue
+        if channel == "online" and source.get("purchase_channel") not in ("delivery", "online"):
             continue
         seen.add(source["id"])
         row: Row = dict(source, paid=amount(source))
@@ -473,5 +479,9 @@ def build_index(
         result += f" · {index.confidence} confidence"
     if index.estimated_lines:
         result += f" · {index.estimated_lines} estimated promo allocations"
+    if channel != "all":
+        title += " · In store" if channel == "in_store" else " · Online + delivery"
+    if len(shares) == 1:
+        result = result.replace("1 products", "1 product") + " · Single product only"
     index.summary = f"{title} · {currency} · {start} to {end} · {result}"
     return index

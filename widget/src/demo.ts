@@ -1033,9 +1033,13 @@ export async function demoCallTool(
     });
   }
   if (name === "get_personal_basket_index") {
-    const request = args.request as { currency?: string; mode?: PersonalBasketIndex["mode"] } | undefined;
+    const request = args.request as { currency?: string; channel?: PersonalBasketIndex["channel"]; mode?: PersonalBasketIndex["mode"] } | undefined;
     if (request?.mode) {
-      const pooled = request.mode === "what_i_paid";
+      if (request.channel === "online") return result({
+        currency: request.currency || "CAD", mode: request.mode, channel: "online",
+        product_count: 0, products: [], window_days: 180,
+      });
+      const pooled = request.mode === "what_i_paid" && request.channel !== "in_store";
       const currency = request.currency || "CAD";
       const early = "Farm Boy · Chain level · in store";
       const recent = pooled ? "Fresh Foods · Chain level · online" : early;
@@ -1043,7 +1047,7 @@ export async function demoCallTool(
       const change = pooled ? "-25.0" : "-12.5";
       const spend = pooled ? "14.00" : "15.00";
       return result({
-        ...demoPersonalBasket, currency, version: 2, mode: request.mode,
+        ...demoPersonalBasket, currency, version: 2, mode: request.mode, channel: request.channel || "all",
         window_start: "2026-02-01", window_end: "2026-07-30", product_count: 1,
         total_tracked_spend: "20.00", covered_spend: spend, coverage_percent: pooled ? "70" : "75",
         overall_delta_percent: change, confidence_reasons: ["Few products", "Single-date samples"],

@@ -571,10 +571,12 @@ class SearchKnownItemsResponse(BaseModel):
     items: list[KnownItemMatch]
 
 
+BasketChannel = Literal["all", "in_store", "online"]
 BasketMode = Literal["my_inflation", "what_i_paid"]
 
 
 class PersonalBasketRequest(BaseModel):
+    channel: BasketChannel = "all"
     mode: BasketMode | None = None
     model_config = ConfigDict(extra="forbid")
 
@@ -584,6 +586,13 @@ class PersonalBasketRequest(BaseModel):
     @classmethod
     def uppercase_basket_currency(cls, value: str) -> str:
         return normalize_currency(value)
+
+
+    @model_validator(mode="after")
+    def channel_requires_mode(self) -> PersonalBasketRequest:
+        if self.mode is None and self.channel != "all":
+            raise ValueError("Channel filtering requires a comparison mode")
+        return self
 
 
 class PriceDay(BaseModel):
@@ -628,6 +637,7 @@ class BasketProduct(BaseModel):
 class PersonalBasketIndex(BaseModel):
     estimated_lines: int = 0
     version: int = 1
+    channel: BasketChannel = "all"
     mode: BasketMode | None = None
     window_start: date | None = None
     window_end: date | None = None

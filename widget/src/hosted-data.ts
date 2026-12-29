@@ -70,7 +70,7 @@ export function trackerData(onExpired: () => void) {
     expense: (id: string) => read<ExpenseSnapshot>(`transactions/${encodeURIComponent(id)}`),
     merchants: (period: DashboardPeriod, currency: string) =>
       read<MerchantBreakdownResponse>("merchants", { period, currency }),
-    basket: (currency: string, mode?: BasketMode) => read<PersonalBasketIndex>("basket", { currency, mode }),
+    basket: (currency: string, mode?: BasketMode, channel?: PersonalBasketIndex["channel"]) => read<PersonalBasketIndex>("basket", { currency, mode, channel }),
     prices: (identity_key: string, currency: string, normalized_unit?: string) =>
       read<ItemPriceHistory>("prices", { identity_key, currency, normalized_unit }),
     categories: (period: DashboardPeriod, currency: string, parent: string, level: number) =>

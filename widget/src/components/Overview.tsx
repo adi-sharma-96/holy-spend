@@ -84,7 +84,7 @@ type Props = {
   onDeleteTransaction?: (transaction: ExpenseTransaction) => void;
   onLoadDayTransactions?: (isoDate: string, currency: string) => Promise<ExpenseTransaction[]>;
   onOpenPrice: (change: PriceChange) => void;
-  onLoadPersonalBasket?: (currency: string, mode: BasketMode) => Promise<PersonalBasketIndex>;
+  onLoadPersonalBasket?: (currency: string, mode: BasketMode, channel?: Channel) => Promise<PersonalBasketIndex>;
   onOpenBasketProduct?: (product: BasketProduct) => void;
   priceHistory?: ItemPriceHistory;
   onClosePriceHistory?: () => void;
@@ -445,19 +445,31 @@ function isPriceDrop(change: PriceChange) {
   return change.sample_size > 1 && Number(change.delta_percent) < 0;
 }
 
-function PriceWatchSignal({ change }: { change: PriceChange }) {
+type Channel = NonNullable<PersonalBasketIndex["channel"]>;
+
+function PriceTools({ title, count, query, setQuery, sort, setSort, deals = false }: {
+  title: string;
+  count: number;
+  query: string;
+  setQuery: (value: string) => void;
+  sort: string;
+  setSort: (value: string) => void;
+  deals?: boolean;
+}) {
   return (
-    <article className="price-watch-signal">
-      <span><Icon name="sparkle" size={17} /></span>
-      <div>
-        <strong>{change.label} · paid {percent(change.delta_percent)} less per {change.normalized_unit}</strong>
-        <p>
-          {unitPrice(change.previous_price, change.currency)} · {change.previous_merchant || "Previous purchase"} · {fullDate(change.previous_date)}
-          <br />
-          {unitPrice(change.current_price, change.currency)} · {change.current_merchant || "Latest purchase"} · {fullDate(change.current_date)}
-        </p>
+    <div className="pw-tools">
+      <div className="pw-line">
+        <strong>{title} · {count}</strong>
+        <select aria-label="Sort products" value={sort} onChange={e => setSort(e.target.value)}>
+          <option value="default">{deals ? "Drops first" : "Biggest impact"}</option>
+          <option value="name">A–Z</option>
+          {deals && <option value="category">Categories</option>}
+        </select>
       </div>
-    </article>
+      <input type="search" aria-label="Search products" placeholder="Search products" value={query}
+        onChange={e => setQuery(e.target.value)} />
+      {!count && <small>No matching products</small>}
+    </div>
   );
 }
 
@@ -530,7 +542,51 @@ function PriceReviewPrompt({ onFixMatches }: { onFixMatches?: () => void }) {
   );
 }
 
-function DealsList({
+function DealsList(props: { priceChanges: PriceChange[]; currency: string; onOpenPrice: (change: PriceChange) => void }) {
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState("default");
+  if (!props.priceChanges.length) return (
+    <div className="empty-state price-empty">
+          <Icon name="chart" />
+          <strong>No trackable prices in {props.currency} yet</strong>
+          <span>
+            Add a line-item count, weight, volume, or package size to start watching it.
+          </span>
+        </div>
+  );
+  const drops = props.priceChanges.filter(isPriceDrop).length;
+  const rows = props.priceChanges.filter(c => c.label.toLowerCase().includes(query.trim().toLowerCase()))
+    .sort((a, b) => sort === "name" ? a.label.localeCompare(b.label)
+      : Number(isPriceDrop(b)) - Number(isPriceDrop(a)) ||
+        (isPriceDrop(a) ? Number(a.delta_percent) - Number(b.delta_percent) : b.current_date.localeCompare(a.current_date)));
+  return (
+    <div className="pw-list">
+      <div className="pw-hero" aria-label="Price Watch insights">
+        <div className="pw-line"><strong>Latest vs previous</strong><small>All channels</small></div>
+        <div className="pw-stat"><b>{drops}</b> price {drops === 1 ? "drop" : "drops"} in your receipts</div>
+        <details><summary>How it works</summary>
+          {props.priceChanges.length} tracked products. Each drop compares the last two recorded unit prices across stores.
+          These are historical purchases. A current offer may differ.
+        </details>
+      </div>
+      <PriceTools title="Tracked prices" count={rows.length} {...{query, setQuery, sort, setSort}} deals />
+      {sort === "category" ? <CategoryDealsList {...props} priceChanges={rows} /> : rows.map(c => (
+        <details className="pw-item" key={c.identity_key + c.normalized_unit}>
+          <summary>
+            <span><strong>{c.label}</strong><small>{c.current_merchant} · {compactDate(c.current_date)}</small></span>
+            <span>{c.sample_size > 1 ? <Delta value={c.delta_percent} /> : "Watching"}
+              <b>{unitPrice(c.current_price, c.currency)}/{c.normalized_unit}</b></span>
+          </summary>
+          {c.previous_price != null && <div>Previous · {unitPrice(c.previous_price, c.currency)}/{c.normalized_unit} · {c.previous_merchant} · {compactDate(c.previous_date)}</div>}
+          {c.sample_size > 1 && <div>Lowest · {unitPrice(c.best_price, c.currency)}/{c.normalized_unit} · {c.best_merchant} · {compactDate(c.best_date)}</div>}
+          <button type="button" className="text-button" onClick={() => props.onOpenPrice(c)}>Receipt prices · All stores</button>
+        </details>
+      ))}
+    </div>
+  );
+}
+
+function CategoryDealsList({
   priceChanges,
   currency,
   onOpenPrice,
@@ -623,15 +679,7 @@ function DealsList({
           </div>
         );
       })}
-      {!priceChanges.length && (
-        <div className="empty-state price-empty">
-          <Icon name="chart" />
-          <strong>No trackable prices in {currency} yet</strong>
-          <span>
-            Add a line-item count, weight, volume, or package size to start watching it.
-          </span>
-        </div>
-      )}
+
     </div>
   );
 }
@@ -642,6 +690,7 @@ function points(value: number | string | undefined) {
 }
 
 function PersonalBasketPanel({
+  channel, setChannel,
   mode,
   onFixMatches,
   currency,
@@ -651,13 +700,17 @@ function PersonalBasketPanel({
   currency: string;
   onFixMatches?: () => void;
   mode: BasketMode;
-  onLoadPersonalBasket: (currency: string, mode: BasketMode) => Promise<PersonalBasketIndex>;
+  channel: Channel;
+  setChannel: (channel: Channel) => void;
+  onLoadPersonalBasket: (currency: string, mode: BasketMode, channel?: Channel) => Promise<PersonalBasketIndex>;
   onOpenBasketProduct: (product: BasketProduct) => void;
 }) {
   const [attempt, retry] = useState(0);
   const [index, setIndex] = useState<PersonalBasketIndex>();
   const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [expanded, setExpanded] = useState(false);
+  const [sort, setSort] = useState("default");
+  const [query, setQuery] = useState("");
   const [methodologyOpen, setMethodologyOpen] = useState(false);
 
   useEffect(() => {
@@ -669,10 +722,10 @@ function PersonalBasketPanel({
     let cancelled = false;
     setIndex(undefined);
     setStatus("loading");
-    onLoadPersonalBasket(currency, mode)
+    (channel === "all" ? onLoadPersonalBasket(currency, mode) : onLoadPersonalBasket(currency, mode, channel))
       .then((result) => {
         if (!cancelled) {
-          if ((result.currency && result.currency !== currency) || (result.mode && result.mode !== mode)) {
+          if ((result.channel ?? "all") !== channel || (result.currency && result.currency !== currency) || (result.mode && result.mode !== mode)) {
             setStatus("error");
             return;
           }
@@ -686,16 +739,27 @@ function PersonalBasketPanel({
     return () => {
       cancelled = true;
     };
-  }, [currency, mode, attempt, onLoadPersonalBasket]);
+  }, [currency, mode, channel, attempt, onLoadPersonalBasket]);
 
   const overallNumeric =
     index?.overall_delta_percent !== null && index?.overall_delta_percent !== undefined
       ? Number(index.overall_delta_percent)
       : null;
+  const products = index?.products?.filter(p => p.label.toLowerCase().includes(query.trim().toLowerCase()))
+    .sort((a, b) => sort === "name" ? a.label.localeCompare(b.label)
+      : Math.abs(Number(b.contribution_pp)) - Math.abs(Number(a.contribution_pp))) ?? [];
   const coveredSpend = index ? Number(index.covered_spend) || 0 : 0;
 
   return (
     <div className="basket-panel" aria-label={`${currency} personal basket index`}>
+      <div className="pw-line">
+        <strong>{mode === "my_inflation" ? "Same store & channel" : "Across stores"}</strong>
+        <select aria-label="Purchase channel" value={channel} onChange={e => setChannel(e.target.value as Channel)}>
+          <option value="all">All channels</option>
+          <option value="in_store">In store</option>
+          <option value="online">Online + delivery</option>
+        </select>
+      </div>
       {status === "loading" || status === "idle" ? (
         <div className="empty-state compact">
           <Icon name="refresh" />
@@ -708,6 +772,8 @@ function PersonalBasketPanel({
           <button onClick={() => retry(attempt + 1)}>Retry comparison</button>
           <span>The rest of the tracker is still available.</span>
         </div>
+      ) : channel !== "all" && index?.product_count === 0 ? (
+        <div className="empty-state"><strong>No repeat matches</strong><span>Try All channels or add more receipts.</span></div>
       ) : index?.product_count === 0 && needsProductReview(index.comparison_coverage) ? (
         <PriceReviewPrompt onFixMatches={onFixMatches} />
       ) : !index || index.product_count === 0 ? (
@@ -718,6 +784,71 @@ function PersonalBasketPanel({
             Two comparable purchase dates {mode === "my_inflation" ? "at the same store and channel" : "across stores"} within{" "}
             {index?.window_days ?? 180} days are needed.
           </span>
+        </div>
+      ) : index.mode ? (
+        <div className="pw-list">
+          <div className="pw-hero">
+            {index.product_count === 1 ? <strong>{index.products[0]?.label} only · No basket trend</strong> :
+              <div className="pw-stat">
+                <b className={Number(overallNumeric) > 0 ? "rise" : ""}>
+                  {overallNumeric === null ? "—" : (overallNumeric > 0 ? "+" : overallNumeric < 0 ? "−" : "") + percent(overallNumeric)}
+                </b>
+                {mode === "my_inflation" ? "for repeat purchases" : "in what you paid"}
+              </div>}
+            <progress max={100} value={Number(index.coverage_percent)} aria-label="Spend coverage" />
+            <small>{percent(index.coverage_percent)} covered · {index.confidence === "high" ? "High" : "Low"} confidence</small>
+            {!!index.estimated_lines && <small>≈ Includes estimated promo shares</small>}
+            <button type="button" className="text-button" aria-label="How this is calculated"
+              aria-expanded={methodologyOpen} onClick={() => setMethodologyOpen(!methodologyOpen)}>How it works</button>
+            {methodologyOpen && index.mode && (
+              <div className="basket-methodology">
+                <p>{index.window_start} – {index.window_end}</p>
+                <p>First vs last 1–3 dates per series. Dates count equally. Baseline spend sets capped product weights.</p>
+                <p>{mode === "my_inflation" ? "Same retailer, branch when known, and channel. Includes product offers, excludes general basket coupons." : "Includes product offers and documented basket coupons across stores. Shared savings are proportional."}</p>
+                <p>{index.confidence_reasons?.join(" · ")}</p>
+                {Object.entries(index.contributions_pp || {}).map(([category, value]) =>
+                  <div key={category}>{category} · {points(value)}</div>)}
+                {Object.entries(index.comparison_coverage?.reasons || {}).map(([reason, count]) =>
+                  <div key={reason}>{reason.replaceAll("_", " ")} · {count}</div>)}
+              </div>
+            )}
+          </div>
+          <PriceTools title="Products" count={products.length} {...{query, setQuery, sort, setSort}} />
+          {products.map(product => {
+            const trends = product.trends || [];
+            const first = trends[0];
+            return (
+              <details className="pw-item" key={product.identity_key + product.normalized_unit}>
+                <summary>
+                  <span><strong>{product.label}</strong>
+                    <small>{trends.length > 1 ? trends.length + " store comparisons" :
+                      unitPrice(first?.baseline ?? product.baseline_price, currency) + " → " +
+                      unitPrice(first?.current ?? product.current_price, currency) + "/" + product.normalized_unit}</small>
+                  </span>
+                  <Delta value={product.delta_percent} />
+                </summary>
+                <small>{percent(Number(product.weight) * 100)} weight · {points(product.contribution_pp)}</small>
+                {trends.map(trend => (
+                  <div key={trend.scope}>
+                    <strong>{trend.scope}</strong>
+                    {mode === "what_i_paid" && trend.store_mix_changed && <small>Store or channel mix changed</small>}
+                    {trends.length > 1 && <div>{unitPrice(trend.baseline, currency)} → {unitPrice(trend.current, currency)}/{product.normalized_unit}</div>}
+                    <details>
+                      <summary>Comparison dates · {trend.days.length}</summary>
+                      {trend.days.map((d, i) => (
+                        <div key={d.day}>
+                          {i < trend.sample_size ? "Early" : i >= trend.days.length - trend.sample_size ? "Recent" : "Other"} · {d.day} · {unitPrice(Number(d.paid) / Number(d.quantity), currency)}
+                          {d.estimated ? " · ≈ promo" : d.promotion ? " · promo" : ""}
+                          <small>{Number(d.quantity)} {product.normalized_unit} · {d.visits} visit(s) · {d.stores.join(" / ")}</small>
+                        </div>
+                      ))}
+                    </details>
+                  </div>
+                ))}
+                <button type="button" className="text-button" onClick={() => onOpenBasketProduct(product)}>Receipt prices · All stores</button>
+              </details>
+            );
+          })}
         </div>
       ) : (
         <>
@@ -758,17 +889,6 @@ function PersonalBasketPanel({
               <strong>{percent(index.coverage_percent)}</strong> of tracked spend.
             </p>
             {!!index.estimated_lines && <p className="basket-note">≈ Includes estimated promo shares</p>}
-            {methodologyOpen && index.mode && (
-              <div className="basket-methodology">
-                <p>First vs last 1–3 dates per series. Dates count equally. Baseline spend sets capped product weights.</p>
-                <p>{mode === "my_inflation" ? "Same retailer, branch when known, and channel. Includes product offers, excludes general basket coupons." : "Includes product offers and documented basket coupons across stores. Shared savings are proportional."}</p>
-                <p>{index.confidence_reasons?.join(" · ")}</p>
-                {Object.entries(index.contributions_pp || {}).map(([category, value]) =>
-                  <div key={category}>{category} · {points(value)}</div>)}
-                {Object.entries(index.comparison_coverage?.reasons || {}).map(([reason, count]) =>
-                  <div key={reason}>{reason.replaceAll("_", " ")} · {count}</div>)}
-              </div>
-            )}
             {methodologyOpen && !index.mode && (
               <div className="basket-methodology">
                 <p>
@@ -807,29 +927,7 @@ function PersonalBasketPanel({
 
           {expanded && (
             <div className="basket-list">
-              {index.products.map((product, position) => {
-                if (index.mode && product.trends?.length) return (
-                  <details className="price-samples" key={product.identity_key + position}>
-                    <summary>{product.label} · <Delta value={product.delta_percent} suffix="" /></summary>
-                    <small>{percent(Number(product.weight) * 100)} weight · {points(product.contribution_pp)}</small>
-                    {product.trends.map((trend) => (
-                      <div key={trend.scope}>
-                        <strong>{trend.scope}</strong>
-                        {mode === "what_i_paid" && trend.store_mix_changed &&
-                          <small>Store or channel mix changed</small>}
-                        <div>{unitPrice(trend.baseline, currency)} → {unitPrice(trend.current, currency)} / {product.normalized_unit}</div>
-                        {trend.days.map((d, i) => (
-                          <div key={d.day}>
-                            {i < trend.sample_size ? "Early" : i >= trend.days.length - trend.sample_size ? "Recent" : "Other"} · {d.day} · {unitPrice(Number(d.paid) / Number(d.quantity), currency)}
-                            {d.estimated ? " · ≈ promo" : d.promotion ? " · promo" : ""}
-                            <small>{Number(d.quantity)} {product.normalized_unit} · {d.visits} visit(s) · {d.stores.join(" / ")}</small>
-                          </div>
-                        ))}
-                      </div>
-                    ))}
-                    <button type="button" onClick={() => onOpenBasketProduct(product)}>Printed history across stores</button>
-                  </details>
-                );
+              {index.products.map((product) => {
                 const share = coveredSpend > 0 ? (Number(product.spend_amount) / coveredSpend) * 100 : 0;
                 return (
                   <button
@@ -1157,6 +1255,7 @@ export function Overview({
   const [trendView, setTrendView] = useState<"months" | "calendar">(
     initialTrendView ?? "months",
   );
+  const [channel, setChannel] = useState<Channel>("all");
   const [priceView, setPriceView] = useState<"deals" | "inflation" | "paid">("deals");
   const [breakdownView, setBreakdownView] = useState<"categories" | "merchants">("categories");
   const [confirmTarget, setConfirmTarget] = useState<ExpenseTransaction>();
@@ -1684,7 +1783,7 @@ export function Overview({
           ) : (
             <>
               <div className="panel-heading">
-                <h2>Tracked prices</h2>
+                <h2>Price Watch</h2>
                 {dashboard.totals.length > 1 && (
                   <div className="trend-currencies" aria-label="Price Watch currency">
                     {dashboard.totals.map((total) => (
@@ -1723,7 +1822,8 @@ export function Overview({
               {priceView !== "deals" ? (
                 onLoadPersonalBasket ? (
                   <PersonalBasketPanel
-                    key={pricesCurrency + priceView}
+                    key={pricesCurrency + priceView + channel}
+                    channel={channel} setChannel={setChannel}
                     mode={priceView === "paid" ? "what_i_paid" : "my_inflation"}
                     onFixMatches={onFixMatches}
                     currency={pricesCurrency}
@@ -1735,20 +1835,7 @@ export function Overview({
                 <PriceReviewPrompt onFixMatches={onFixMatches} />
               ) : (
             <>
-              {priceChanges.some(isPriceDrop) && (
-                <div className="price-watch-signals" aria-label="Price Watch insights">
-                  {priceChanges
-                    .filter(isPriceDrop)
-                    .slice(0, 2)
-                    .map((change) => (
-                      <PriceWatchSignal
-                        change={change}
-                        key={`signal-${change.identity_key}-${change.normalized_unit}`}
-                      />
-                    ))}
-                </div>
-              )}
-              <DealsList
+              <DealsList key={pricesCurrency}
                 currency={pricesCurrency}
                 priceChanges={priceChanges}
                 onOpenPrice={onOpenPrice}

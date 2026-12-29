@@ -341,9 +341,9 @@ export function App() {
   );
 
   const loadPersonalBasket = useCallback(
-    async (currencyCode: string, mode: BasketMode): Promise<PersonalBasketIndex> => {
+    async (currencyCode: string, mode: BasketMode, channel?: PersonalBasketIndex["channel"]): Promise<PersonalBasketIndex> => {
       const result = await callTool("get_personal_basket_index", {
-        request: { currency: currencyCode, mode },
+        request: { currency: currencyCode, mode, channel },
       });
       const data = structured<PersonalBasketIndex>(result);
       if (data.currency !== currencyCode || (data.mode && data.mode !== mode)) {

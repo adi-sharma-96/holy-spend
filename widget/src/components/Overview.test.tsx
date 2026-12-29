@@ -113,16 +113,18 @@ describe("Overview", () => {
     expect(screen.getByText("Feb")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("tab", { name: /price watch/i }));
-    expect(screen.getByRole("heading", { name: /tracked prices/i })).toBeInTheDocument();
+    expect(screen.getByLabelText("Price Watch insights")).toHaveTextContent(/price drops? in your receipts/);
+    const search = screen.getByLabelText("Search products");
+    fireEvent.change(search, { target: { value: "appl" } });
+    expect(screen.getByText("Apples")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Apples"));
+    expect(screen.getByText(/Lowest ·/)).toBeVisible();
+    fireEvent.change(search, { target: { value: "" } });
+    expect(screen.getByRole("heading", { name: /price watch/i })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Sort products"), { target: { value: "category" } });
     expect(screen.getByText("Fruit")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Fruit/i }));
     expect(screen.getByText("Apples")).toBeInTheDocument();
-    expect(screen.getByLabelText("Price Watch insights")).toHaveTextContent(
-      "Apples · paid 15.4% less per kg",
-    );
-    expect(screen.getByLabelText("Price Watch insights")).toHaveTextContent(
-      "No Frills · Jul",
-    );
     const sparklines = document.querySelectorAll(".price-spark");
     expect(sparklines.length).toBeGreaterThan(0);
     expect(sparklines[0]!.querySelector("svg polyline")).not.toBeNull();
@@ -163,6 +165,7 @@ describe("Overview", () => {
     fireEvent.click(screen.getByRole("tab", { name: /price watch/i }));
     // Price Watch keeps its own default (CAD, where the demo data actually lives)
     // rather than inheriting the USD just picked on Overview.
+    fireEvent.change(screen.getByLabelText("Sort products"), { target: { value: "category" } });
     expect(screen.getByText("Fruit")).toBeInTheDocument();
     expect(screen.queryByText(/no trackable prices/i)).not.toBeInTheDocument();
 
@@ -434,7 +437,8 @@ describe("Overview", () => {
       />,
     );
 
-    expect(screen.getByRole("heading", { name: /tracked prices/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /price watch/i })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Sort products"), { target: { value: "category" } });
     expect(screen.getByText("Fruit")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Fruit/i }));
     expect(screen.getByText("Apples")).toBeInTheDocument();
@@ -468,8 +472,13 @@ describe("Overview", () => {
     fireEvent.click(screen.getByRole("button", { name: "How this is calculated" }));
     expect(screen.getByText(/Includes estimated promo shares/)).toBeInTheDocument();
     expect(screen.getByText("fuel · 0.00 pp")).toBeInTheDocument();
+    onLoadPersonalBasket.mockResolvedValueOnce({ ...basketIndex, mode: "what_i_paid", channel: "online", product_count: 0, products: [] });
+    fireEvent.change(screen.getByLabelText("Purchase channel"), { target: { value: "online" } });
+    expect(await screen.findByText("No repeat matches")).toBeInTheDocument();
+    expect(onLoadPersonalBasket).toHaveBeenLastCalledWith("CAD", "what_i_paid", "online");
 
     fireEvent.click(screen.getByRole("button", { name: "Deals" }));
+    fireEvent.change(screen.getByLabelText("Sort products"), { target: { value: "category" } });
     expect(screen.getByText("Fruit")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Fruit/i }));
     expect(screen.getByText("Apples")).toBeInTheDocument();
@@ -814,6 +823,7 @@ describe("Overview", () => {
       />,
     );
 
+    fireEvent.change(screen.getByLabelText("Sort products"), { target: { value: "category" } });
     // Broccoli and cauliflower are both grouped under the broad "Vegetables"
     // subcategory (not the narrower "Cruciferous Vegetables" class); Bananas
     // still gets its own collapsible "Fruit" group even though it's alone.

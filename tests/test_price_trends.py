@@ -322,3 +322,25 @@ def test_invalid_promotion_targets(targets: list[Any]) -> None:
         ExpenseDraftAdjustment.model_validate(
             dict(type="discount", amount=2, promotion=dict(scope="basket", eligible=targets, evidence="printed coupon"))
         )
+
+
+def test_channel_filters_both_denominator_and_purchase_dates() -> None:
+    rows = [line(1, "A", 10), line(2, "A", 12), line(3, "A", 8, purchase_channel="online"),
+            line(4, "A", 6, purchase_channel="delivery", provider_key="provider"),
+            line(5, "A", 99, purchase_channel=None)]
+    store = build_index(rows, "my_inflation", "CAD", END, channel="in_store")
+    assert store.channel == "in_store"
+    assert store.total_tracked_spend == store.covered_spend == 22
+    online = build_index(rows, "what_i_paid", "CAD", END, channel="online")
+    assert online.total_tracked_spend == online.covered_spend == 14
+    assert build_index(rows, "my_inflation", "CAD", END, channel="online").product_count == 0
+    with pytest.raises(ValidationError):
+        PersonalBasketRequest(currency="CAD", channel="online")
+
+
+def test_history_does_not_prefix_fuel_with_station_brand() -> None:
+    from app.dashboard import _price_label
+
+    row = {"taxonomy_key": "transport.fuel", "brand": "Shell", "normalized_name": "Regular gasoline"}
+    assert _price_label(row, "").lower() == "regular gasoline"
+    assert row["brand"] == "Shell"

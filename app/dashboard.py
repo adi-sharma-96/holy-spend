@@ -112,6 +112,8 @@ def _price_observations(rows: list[dict[str, Any]], coverage: ComparisonCoverage
 
 
 def _price_label(row: dict[str, Any], fallback: str) -> str:
+    if "fuel" in (row.get("taxonomy_key") or ""):
+        row = {**row, "brand": None}
     return resolve(row, fallback).label
 
 
@@ -955,7 +957,7 @@ class DashboardRepository:
             purchases = read_purchases(self.conn, query_params, self._repeat_columns)
             return build_index(self._resolve_price_rows(purchases, window_start), request.mode,
                                request.currency, window_end, BASKET_HIGH_CONFIDENCE_MIN_PRODUCTS,
-                               BASKET_HIGH_CONFIDENCE_MIN_COVERAGE)
+                               BASKET_HIGH_CONFIDENCE_MIN_COVERAGE, channel=request.channel)
         total_row = self.conn.execute(
             """
             /* dashboard:tracked-total */
@@ -1377,7 +1379,7 @@ class DashboardRepository:
             KnownItemMatch(
                 product_identity_key=row.get("product_identity_key"),
                 identity_source=((row.get("field_provenance") or {}).get("identity") or {}).get("source"),
-                display_name=resolve(row).label,
+                display_name=_price_label(row, ""),
                 normalized_name=row["normalized_name"],
                 brand=row["brand"],
                 taxonomy_key=row["taxonomy_key"],

@@ -267,6 +267,7 @@ export type PriceCoverage = {
 export type PersonalBasketIndex = {
   version?: number;
   mode?: BasketMode;
+  channel?: "all" | "in_store" | "online";
   window_start?: string;
   window_end?: string;
   estimated_lines?: number;
