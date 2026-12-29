@@ -53,7 +53,10 @@ def test_upgrade_seeds_the_same_catalog_as_clean_install() -> None:
     migration += (ROOT / "supabase/migrations/0041_pomegranates.sql").read_text()
     catalog = load_catalog(ROOT / "taxonomy/v2/taxonomy.yaml")
     migration += (ROOT / "supabase/migrations/0044_green_bell_peppers.sql").read_text()
+    migration += (ROOT / "supabase/migrations/0046_grocery_reporting_leaves.sql").read_text()
     assert catalog.content_hash in migration
+    verification = (ROOT / "scripts/verify_p4_rollout.sql").read_text(encoding="utf-8")
+    assert f"content_hash='{catalog.content_hash}'" in verification
     for node in catalog.nodes:
         fruit = node.stable_key.endswith((".tropical.kiwis", ".tropical.pomegranates"))
         if fruit or ".yogurt_fermented." in node.stable_key:
@@ -72,3 +75,16 @@ def test_mixed_pepper_and_frozen_produce_buckets_are_not_comparable() -> None:
         assert canonical_price_watch_identity(
             name, f"food_dining.groceries.{suffix}", label, "kg"
         ) is None
+
+
+def test_new_reporting_leaves_do_not_merge_different_products() -> None:
+    catalog = load_catalog(ROOT / "taxonomy/v2/taxonomy.yaml")
+    nodes = {node.stable_key: node for node in catalog.nodes}
+    for suffix in ("pantry_cooking.seasoning_blends", "pantry_cooking.chilli_powder",
+                   "snacks_confectionery.sandwich_cookies", "pantry_cooking.sauces_condiments.pickles"):
+        key = "food_dining.groceries." + suffix
+        assert nodes[key].is_assignable
+        assert canonical_price_watch_identity("same store", key, nodes[key].name, "kg") is None
+    peppers = "food_dining.groceries.produce.vegetables.nightshades."
+    types = ["thai_chilies", "cubanelle_peppers", "red_bell_peppers", "green_bell_peppers"]
+    assert len({nodes[peppers + key].id for key in types}) == len(types)

@@ -62,6 +62,28 @@ def _context(conn: Any, user_id: UUID) -> ProductReviewRepository:
     return ProductReviewRepository(conn, user_id)
 
 
+def test_category_only_review_preserves_empty_legacy_evidence() -> None:
+    assert ADMIN_URL and RUNTIME_URL
+    owner = uuid4()
+    with psycopg.connect(ADMIN_URL, row_factory=dict_row) as admin:
+        _user(admin, owner)
+        _, item = _item(admin, owner, raw_name="Pear")
+    with psycopg.connect(RUNTIME_URL, row_factory=dict_row) as conn:
+        repo = _context(conn, owner)
+        patch = ReviewPatch(taxonomy_node_key="food_dining.groceries.produce.fruit.apples_pears.pears")
+        preview = repo.preview(ReviewPreviewRequest(item_id=item, patch=patch))
+        row = preview.affected[0]
+        assert row["before"]["field_provenance"] == row["after"]["field_provenance"] == {}
+        repo.decide(ReviewDecisionRequest(
+            item_id=item, patch=patch, operation_id=preview.operation_id,
+            decision="confirmed", reason="Correct category only",
+            expected_revisions={item: row["revision"]},
+        ))
+        saved = repo._item(item)
+        assert saved["taxonomy_key"] == patch.taxonomy_node_key
+        assert saved["field_provenance"] == {}
+
+
 @pytest.mark.parametrize(
     ("edit", "missing_reason"),
     [

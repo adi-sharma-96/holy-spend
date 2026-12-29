@@ -21,6 +21,15 @@ The extraction engine is ChatGPT. The app never performs OCR.
    `validation.warning_digest` as `acknowledged_warning_digest` after reviewing
    and accepting the warnings. Exact retries return current state.
 
+## Choosing a reporting category
+
+Use the most specific supported category. Keep the receipt wording, variety,
+pack, channel and unit evidence separate. A reporting category alone cannot
+establish a repeat product. Keep cooking coconut milk separate from drinks,
+fresh herbs separate from seeds and dried spices, and whole chillies separate
+from powders. Preserve uncertain pepper colours and mixed fruit blends for
+review. Never resolve a conflict by price, brand alone or an omitted modifier.
+
 ## Routine example
 
 After extraction, submit this synthetic example to `capture_receipt` using

@@ -345,7 +345,10 @@ class ProductReviewRepository:
         }:
             normalized = _normalized_price_fields(SimpleNamespace(**merged))
             merged.update(normalized)
-        merged["field_provenance"] = evidence
+        # Empty legacy evidence has distinct repeat-matching semantics.
+        # A classification alone must leave the original JSON untouched.
+        if changed or confirm_fields:
+            merged["field_provenance"] = evidence
         return self._snapshot(merged)
 
     def preview(self, request: ReviewPreviewRequest) -> ReviewPreview:

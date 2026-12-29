@@ -129,6 +129,9 @@ nodes:
                       - key: pomegranates
                         name: Pomegranates
                         synonyms: [pomegranate, anar]
+                      - key: amla
+                        name: Indian Gooseberries
+                        synonyms: [amla]
                   - key: dried_fruit
                     name: Dried Fruit
                     synonyms: [raisins, dates, prunes, dried apricots]
@@ -178,6 +181,9 @@ nodes:
                         name: Turnips
                       - key: cassava
                         name: Cassava
+                      - key: eddoes
+                        name: Eddoes
+                        synonyms: [eddo]
                   - key: potatoes
                     name: Potatoes & Sweet Potatoes
                     synonyms: [potatoes, sweet potatoes, yams]
@@ -216,6 +222,17 @@ nodes:
                       - key: green_bell_peppers
                         name: Green Bell Peppers
                         synonyms: [green bell pepper]
+                      - key: thai_chilies
+                        name: Thai Chili Peppers
+                        synonyms: [thai chillies]
+                      - key: hungarian_hot_peppers
+                        name: Hungarian Hot Peppers
+                      - key: cubanelle_peppers
+                        name: Cubanelle Peppers
+                      - key: red_bell_peppers
+                        name: Red Bell Peppers
+                      - key: orange_bell_peppers
+                        name: Orange Bell Peppers
                   - key: squash_gourds
                     name: Squash & Gourds
                     synonyms: [zucchini, cucumber, pumpkin, squash, gourds]
@@ -249,6 +266,8 @@ nodes:
                   - key: mixed_vegetables
                     name: Mixed & Other Vegetables
                     synonyms: [mixed vegetables, vegetable tray]
+                  - key: baby_corn
+                    name: Baby Corn
               - key: herbs_aromatics
                 name: Fresh Herbs & Aromatics
                 synonyms: [cilantro, parsley, basil, mint, ginger, lemongrass]
@@ -266,6 +285,11 @@ nodes:
                   - key: other_herbs
                     name: Other Fresh Herbs & Aromatics
                     synonyms: [lemongrass]
+                  - key: curry_leaves
+                    name: Fresh Curry Leaves
+                  - key: fenugreek_leaves
+                    name: Fresh Fenugreek Leaves
+                    synonyms: [fresh methi]
               - key: salads_kits
                 name: Salads & Produce Kits
                 synonyms: [salad kits, chopped salad, fruit tray, vegetable tray]
@@ -575,6 +599,11 @@ nodes:
                     name: Bread Flour
                   - key: chickpea_flour
                     name: Chickpea Flour
+                  - key: rice_flour
+                    name: Rice Flour
+              - key: tapioca_pearls
+                name: Tapioca Pearls
+                synonyms: [sabudana]
           - key: pantry_cooking
             name: Pantry & Cooking
             children:
@@ -637,6 +666,14 @@ nodes:
                   - key: other_condiments
                     name: Other Condiments
                     synonyms: [pickle, relish, chutney, burger sauce, specialty sauce]
+                  - key: salsa
+                    name: Salsa
+                  - key: pickles
+                    name: Pickles
+                  - key: pickled_peppers
+                    name: Pickled Peppers
+                  - key: tamarind
+                    name: Tamarind
               - key: spices_seasonings
                 name: Spices & Seasonings
                 synonyms: [spices, seasoning, masala, salt, pepper]
@@ -681,6 +718,29 @@ nodes:
                     name: Nut Butter
                   - key: chocolate_spread
                     name: Chocolate Spread
+              - key: cooking_coconut_milk
+                name: Cooking Coconut Milk
+              - key: garam_masala
+                name: Garam Masala
+              - key: mustard_seeds
+                name: Mustard Seeds
+              - key: fenugreek_seeds
+                name: Fenugreek Seeds
+              - key: black_pepper
+                name: Black Pepper
+              - key: table_salt
+                name: Table Salt
+              - key: chilli_powder
+                name: Chilli Powder
+              - key: dried_chillies
+                name: Whole Dried Chillies
+              - key: seasoning_blends
+                name: Seasoning Blends
+              - key: dried_fenugreek
+                name: Dried Fenugreek Leaves
+                synonyms: [kasuri methi]
+              - key: chipotle_adobo
+                name: Chipotle Peppers in Adobo
           - key: breakfast
             name: Breakfast Foods
             children:
@@ -725,6 +785,14 @@ nodes:
                 name: Snack & Protein Bars
               - key: popcorn
                 name: Popcorn
+              - key: dark_chocolate
+                name: Dark Chocolate
+              - key: chocolate_wafers
+                name: Chocolate Wafers
+              - key: sandwich_cookies
+                name: Sandwich Cookies
+              - key: chocolate_cookies
+                name: Chocolate Cookies
           - key: frozen_food
             name: Frozen Food
             children:

@@ -1,7 +1,7 @@
 {
   "version": "2.0.0",
   "version_id": "c39450a8-ead7-53d3-821f-956df5f5eba5",
-  "content_hash": "8fb357da65055bdb5a8bacd23a668518f935693664283c4269383806da5fd2ac",
+  "content_hash": "01645e78454d1fef8bf46bcc06c1e22f5d5c89288ab1fb97d113533bcc07b46a",
   "levels": [
     "Domain",
     "Group",
@@ -3887,6 +3887,94 @@
       "metadata": {}
     },
     {
+      "id": "c4450805-329c-5a89-b335-395786f0a8e4",
+      "stable_key": "food_dining.groceries.produce.fruit.tropical.amla",
+      "parent_key": "food_dining.groceries.produce.fruit.tropical",
+      "name": "Indian Gooseberries",
+      "description": "Indian Gooseberries",
+      "level": 6,
+      "sort_order": 140,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "8e65732a-309e-56bb-9b02-21234af46dad",
+          "stable_key": "food_dining.groceries.produce",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Produce"
+        },
+        {
+          "id": "181372c5-b366-5c20-a97d-737e31ae7452",
+          "stable_key": "food_dining.groceries.produce.fruit",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Fruit"
+        },
+        {
+          "id": "726804fa-8774-545e-8281-e31dc1ac4bff",
+          "stable_key": "food_dining.groceries.produce.fruit.tropical",
+          "level": 5,
+          "level_name": "Class",
+          "name": "Tropical Fruit"
+        },
+        {
+          "id": "c4450805-329c-5a89-b335-395786f0a8e4",
+          "stable_key": "food_dining.groceries.produce.fruit.tropical.amla",
+          "level": 6,
+          "level_name": "Subclass",
+          "name": "Indian Gooseberries"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.produce",
+          "name": "Produce"
+        },
+        {
+          "key": "food_dining.groceries.produce.fruit",
+          "name": "Fruit"
+        },
+        {
+          "key": "food_dining.groceries.produce.fruit.tropical",
+          "name": "Tropical Fruit"
+        },
+        {
+          "key": "food_dining.groceries.produce.fruit.tropical.amla",
+          "name": "Indian Gooseberries"
+        }
+      ],
+      "synonyms": [
+        "amla"
+      ],
+      "metadata": {}
+    },
+    {
       "id": "e573f9ce-e35d-5e68-8e89-0e16039c22cf",
       "stable_key": "food_dining.groceries.produce.fruit.dried_fruit",
       "parent_key": "food_dining.groceries.produce.fruit",
@@ -5562,6 +5650,94 @@
       "metadata": {}
     },
     {
+      "id": "180f7b00-7b59-525e-aa58-4903ebcf975b",
+      "stable_key": "food_dining.groceries.produce.vegetables.roots_tubers.eddoes",
+      "parent_key": "food_dining.groceries.produce.vegetables.roots_tubers",
+      "name": "Eddoes",
+      "description": "Eddoes",
+      "level": 6,
+      "sort_order": 60,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "8e65732a-309e-56bb-9b02-21234af46dad",
+          "stable_key": "food_dining.groceries.produce",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Produce"
+        },
+        {
+          "id": "43f4fea3-9737-5e0d-8447-a95981ca139e",
+          "stable_key": "food_dining.groceries.produce.vegetables",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Vegetables"
+        },
+        {
+          "id": "01812e3a-bcb1-543a-abe0-5d292c91ec45",
+          "stable_key": "food_dining.groceries.produce.vegetables.roots_tubers",
+          "level": 5,
+          "level_name": "Class",
+          "name": "Roots & Tubers"
+        },
+        {
+          "id": "180f7b00-7b59-525e-aa58-4903ebcf975b",
+          "stable_key": "food_dining.groceries.produce.vegetables.roots_tubers.eddoes",
+          "level": 6,
+          "level_name": "Subclass",
+          "name": "Eddoes"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.produce",
+          "name": "Produce"
+        },
+        {
+          "key": "food_dining.groceries.produce.vegetables",
+          "name": "Vegetables"
+        },
+        {
+          "key": "food_dining.groceries.produce.vegetables.roots_tubers",
+          "name": "Roots & Tubers"
+        },
+        {
+          "key": "food_dining.groceries.produce.vegetables.roots_tubers.eddoes",
+          "name": "Eddoes"
+        }
+      ],
+      "synonyms": [
+        "eddo"
+      ],
+      "metadata": {}
+    },
+    {
       "id": "256a40cf-7dd6-5d53-94eb-7bf9dc5702a3",
       "stable_key": "food_dining.groceries.produce.vegetables.potatoes",
       "parent_key": "food_dining.groceries.produce.vegetables",
@@ -6762,6 +6938,438 @@
       "metadata": {}
     },
     {
+      "id": "634be843-ffd7-52b5-b4b7-652398eca1b7",
+      "stable_key": "food_dining.groceries.produce.vegetables.nightshades.thai_chilies",
+      "parent_key": "food_dining.groceries.produce.vegetables.nightshades",
+      "name": "Thai Chili Peppers",
+      "description": "Thai Chili Peppers",
+      "level": 6,
+      "sort_order": 50,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "8e65732a-309e-56bb-9b02-21234af46dad",
+          "stable_key": "food_dining.groceries.produce",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Produce"
+        },
+        {
+          "id": "43f4fea3-9737-5e0d-8447-a95981ca139e",
+          "stable_key": "food_dining.groceries.produce.vegetables",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Vegetables"
+        },
+        {
+          "id": "39bc80b0-9ac4-5b8d-b49f-936e5899dbbd",
+          "stable_key": "food_dining.groceries.produce.vegetables.nightshades",
+          "level": 5,
+          "level_name": "Class",
+          "name": "Nightshades"
+        },
+        {
+          "id": "634be843-ffd7-52b5-b4b7-652398eca1b7",
+          "stable_key": "food_dining.groceries.produce.vegetables.nightshades.thai_chilies",
+          "level": 6,
+          "level_name": "Subclass",
+          "name": "Thai Chili Peppers"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.produce",
+          "name": "Produce"
+        },
+        {
+          "key": "food_dining.groceries.produce.vegetables",
+          "name": "Vegetables"
+        },
+        {
+          "key": "food_dining.groceries.produce.vegetables.nightshades",
+          "name": "Nightshades"
+        },
+        {
+          "key": "food_dining.groceries.produce.vegetables.nightshades.thai_chilies",
+          "name": "Thai Chili Peppers"
+        }
+      ],
+      "synonyms": [
+        "thai chillies"
+      ],
+      "metadata": {}
+    },
+    {
+      "id": "f9804030-c7c7-5f5b-8360-fe90c59bf2ed",
+      "stable_key": "food_dining.groceries.produce.vegetables.nightshades.hungarian_hot_peppers",
+      "parent_key": "food_dining.groceries.produce.vegetables.nightshades",
+      "name": "Hungarian Hot Peppers",
+      "description": "Hungarian Hot Peppers",
+      "level": 6,
+      "sort_order": 60,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "8e65732a-309e-56bb-9b02-21234af46dad",
+          "stable_key": "food_dining.groceries.produce",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Produce"
+        },
+        {
+          "id": "43f4fea3-9737-5e0d-8447-a95981ca139e",
+          "stable_key": "food_dining.groceries.produce.vegetables",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Vegetables"
+        },
+        {
+          "id": "39bc80b0-9ac4-5b8d-b49f-936e5899dbbd",
+          "stable_key": "food_dining.groceries.produce.vegetables.nightshades",
+          "level": 5,
+          "level_name": "Class",
+          "name": "Nightshades"
+        },
+        {
+          "id": "f9804030-c7c7-5f5b-8360-fe90c59bf2ed",
+          "stable_key": "food_dining.groceries.produce.vegetables.nightshades.hungarian_hot_peppers",
+          "level": 6,
+          "level_name": "Subclass",
+          "name": "Hungarian Hot Peppers"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.produce",
+          "name": "Produce"
+        },
+        {
+          "key": "food_dining.groceries.produce.vegetables",
+          "name": "Vegetables"
+        },
+        {
+          "key": "food_dining.groceries.produce.vegetables.nightshades",
+          "name": "Nightshades"
+        },
+        {
+          "key": "food_dining.groceries.produce.vegetables.nightshades.hungarian_hot_peppers",
+          "name": "Hungarian Hot Peppers"
+        }
+      ],
+      "synonyms": [],
+      "metadata": {}
+    },
+    {
+      "id": "45071ed0-ab7a-516d-86ee-a5863381a918",
+      "stable_key": "food_dining.groceries.produce.vegetables.nightshades.cubanelle_peppers",
+      "parent_key": "food_dining.groceries.produce.vegetables.nightshades",
+      "name": "Cubanelle Peppers",
+      "description": "Cubanelle Peppers",
+      "level": 6,
+      "sort_order": 70,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "8e65732a-309e-56bb-9b02-21234af46dad",
+          "stable_key": "food_dining.groceries.produce",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Produce"
+        },
+        {
+          "id": "43f4fea3-9737-5e0d-8447-a95981ca139e",
+          "stable_key": "food_dining.groceries.produce.vegetables",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Vegetables"
+        },
+        {
+          "id": "39bc80b0-9ac4-5b8d-b49f-936e5899dbbd",
+          "stable_key": "food_dining.groceries.produce.vegetables.nightshades",
+          "level": 5,
+          "level_name": "Class",
+          "name": "Nightshades"
+        },
+        {
+          "id": "45071ed0-ab7a-516d-86ee-a5863381a918",
+          "stable_key": "food_dining.groceries.produce.vegetables.nightshades.cubanelle_peppers",
+          "level": 6,
+          "level_name": "Subclass",
+          "name": "Cubanelle Peppers"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.produce",
+          "name": "Produce"
+        },
+        {
+          "key": "food_dining.groceries.produce.vegetables",
+          "name": "Vegetables"
+        },
+        {
+          "key": "food_dining.groceries.produce.vegetables.nightshades",
+          "name": "Nightshades"
+        },
+        {
+          "key": "food_dining.groceries.produce.vegetables.nightshades.cubanelle_peppers",
+          "name": "Cubanelle Peppers"
+        }
+      ],
+      "synonyms": [],
+      "metadata": {}
+    },
+    {
+      "id": "c553342a-13f6-58b0-a1bc-cf55bca9d72e",
+      "stable_key": "food_dining.groceries.produce.vegetables.nightshades.red_bell_peppers",
+      "parent_key": "food_dining.groceries.produce.vegetables.nightshades",
+      "name": "Red Bell Peppers",
+      "description": "Red Bell Peppers",
+      "level": 6,
+      "sort_order": 80,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "8e65732a-309e-56bb-9b02-21234af46dad",
+          "stable_key": "food_dining.groceries.produce",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Produce"
+        },
+        {
+          "id": "43f4fea3-9737-5e0d-8447-a95981ca139e",
+          "stable_key": "food_dining.groceries.produce.vegetables",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Vegetables"
+        },
+        {
+          "id": "39bc80b0-9ac4-5b8d-b49f-936e5899dbbd",
+          "stable_key": "food_dining.groceries.produce.vegetables.nightshades",
+          "level": 5,
+          "level_name": "Class",
+          "name": "Nightshades"
+        },
+        {
+          "id": "c553342a-13f6-58b0-a1bc-cf55bca9d72e",
+          "stable_key": "food_dining.groceries.produce.vegetables.nightshades.red_bell_peppers",
+          "level": 6,
+          "level_name": "Subclass",
+          "name": "Red Bell Peppers"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.produce",
+          "name": "Produce"
+        },
+        {
+          "key": "food_dining.groceries.produce.vegetables",
+          "name": "Vegetables"
+        },
+        {
+          "key": "food_dining.groceries.produce.vegetables.nightshades",
+          "name": "Nightshades"
+        },
+        {
+          "key": "food_dining.groceries.produce.vegetables.nightshades.red_bell_peppers",
+          "name": "Red Bell Peppers"
+        }
+      ],
+      "synonyms": [],
+      "metadata": {}
+    },
+    {
+      "id": "b54fead7-f5eb-59c7-a140-d4e8feb0c3e2",
+      "stable_key": "food_dining.groceries.produce.vegetables.nightshades.orange_bell_peppers",
+      "parent_key": "food_dining.groceries.produce.vegetables.nightshades",
+      "name": "Orange Bell Peppers",
+      "description": "Orange Bell Peppers",
+      "level": 6,
+      "sort_order": 90,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "8e65732a-309e-56bb-9b02-21234af46dad",
+          "stable_key": "food_dining.groceries.produce",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Produce"
+        },
+        {
+          "id": "43f4fea3-9737-5e0d-8447-a95981ca139e",
+          "stable_key": "food_dining.groceries.produce.vegetables",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Vegetables"
+        },
+        {
+          "id": "39bc80b0-9ac4-5b8d-b49f-936e5899dbbd",
+          "stable_key": "food_dining.groceries.produce.vegetables.nightshades",
+          "level": 5,
+          "level_name": "Class",
+          "name": "Nightshades"
+        },
+        {
+          "id": "b54fead7-f5eb-59c7-a140-d4e8feb0c3e2",
+          "stable_key": "food_dining.groceries.produce.vegetables.nightshades.orange_bell_peppers",
+          "level": 6,
+          "level_name": "Subclass",
+          "name": "Orange Bell Peppers"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.produce",
+          "name": "Produce"
+        },
+        {
+          "key": "food_dining.groceries.produce.vegetables",
+          "name": "Vegetables"
+        },
+        {
+          "key": "food_dining.groceries.produce.vegetables.nightshades",
+          "name": "Nightshades"
+        },
+        {
+          "key": "food_dining.groceries.produce.vegetables.nightshades.orange_bell_peppers",
+          "name": "Orange Bell Peppers"
+        }
+      ],
+      "synonyms": [],
+      "metadata": {}
+    },
+    {
       "id": "2b96b47d-bb3f-503d-9b7c-43ed5afaec97",
       "stable_key": "food_dining.groceries.produce.vegetables.squash_gourds",
       "parent_key": "food_dining.groceries.produce.vegetables",
@@ -7859,6 +8467,82 @@
       "metadata": {}
     },
     {
+      "id": "2cccb776-4c07-5f05-9208-77e5ba1767aa",
+      "stable_key": "food_dining.groceries.produce.vegetables.baby_corn",
+      "parent_key": "food_dining.groceries.produce.vegetables",
+      "name": "Baby Corn",
+      "description": "Baby Corn",
+      "level": 5,
+      "sort_order": 110,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "8e65732a-309e-56bb-9b02-21234af46dad",
+          "stable_key": "food_dining.groceries.produce",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Produce"
+        },
+        {
+          "id": "43f4fea3-9737-5e0d-8447-a95981ca139e",
+          "stable_key": "food_dining.groceries.produce.vegetables",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Vegetables"
+        },
+        {
+          "id": "2cccb776-4c07-5f05-9208-77e5ba1767aa",
+          "stable_key": "food_dining.groceries.produce.vegetables.baby_corn",
+          "level": 5,
+          "level_name": "Class",
+          "name": "Baby Corn"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.produce",
+          "name": "Produce"
+        },
+        {
+          "key": "food_dining.groceries.produce.vegetables",
+          "name": "Vegetables"
+        },
+        {
+          "key": "food_dining.groceries.produce.vegetables.baby_corn",
+          "name": "Baby Corn"
+        },
+        null
+      ],
+      "synonyms": [],
+      "metadata": {}
+    },
+    {
       "id": "071e8b0a-febb-5066-a4c3-ca7ab457cfb6",
       "stable_key": "food_dining.groceries.produce.herbs_aromatics",
       "parent_key": "food_dining.groceries.produce",
@@ -8386,6 +9070,160 @@
       ],
       "synonyms": [
         "lemongrass"
+      ],
+      "metadata": {}
+    },
+    {
+      "id": "2aa029fb-4370-5e74-8864-c960d4e9725b",
+      "stable_key": "food_dining.groceries.produce.herbs_aromatics.curry_leaves",
+      "parent_key": "food_dining.groceries.produce.herbs_aromatics",
+      "name": "Fresh Curry Leaves",
+      "description": "Fresh Curry Leaves",
+      "level": 5,
+      "sort_order": 70,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "8e65732a-309e-56bb-9b02-21234af46dad",
+          "stable_key": "food_dining.groceries.produce",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Produce"
+        },
+        {
+          "id": "071e8b0a-febb-5066-a4c3-ca7ab457cfb6",
+          "stable_key": "food_dining.groceries.produce.herbs_aromatics",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Fresh Herbs & Aromatics"
+        },
+        {
+          "id": "2aa029fb-4370-5e74-8864-c960d4e9725b",
+          "stable_key": "food_dining.groceries.produce.herbs_aromatics.curry_leaves",
+          "level": 5,
+          "level_name": "Class",
+          "name": "Fresh Curry Leaves"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.produce",
+          "name": "Produce"
+        },
+        {
+          "key": "food_dining.groceries.produce.herbs_aromatics",
+          "name": "Fresh Herbs & Aromatics"
+        },
+        {
+          "key": "food_dining.groceries.produce.herbs_aromatics.curry_leaves",
+          "name": "Fresh Curry Leaves"
+        },
+        null
+      ],
+      "synonyms": [],
+      "metadata": {}
+    },
+    {
+      "id": "131e4c82-e2d3-59ce-bcc2-bc2e6611e090",
+      "stable_key": "food_dining.groceries.produce.herbs_aromatics.fenugreek_leaves",
+      "parent_key": "food_dining.groceries.produce.herbs_aromatics",
+      "name": "Fresh Fenugreek Leaves",
+      "description": "Fresh Fenugreek Leaves",
+      "level": 5,
+      "sort_order": 80,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "8e65732a-309e-56bb-9b02-21234af46dad",
+          "stable_key": "food_dining.groceries.produce",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Produce"
+        },
+        {
+          "id": "071e8b0a-febb-5066-a4c3-ca7ab457cfb6",
+          "stable_key": "food_dining.groceries.produce.herbs_aromatics",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Fresh Herbs & Aromatics"
+        },
+        {
+          "id": "131e4c82-e2d3-59ce-bcc2-bc2e6611e090",
+          "stable_key": "food_dining.groceries.produce.herbs_aromatics.fenugreek_leaves",
+          "level": 5,
+          "level_name": "Class",
+          "name": "Fresh Fenugreek Leaves"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.produce",
+          "name": "Produce"
+        },
+        {
+          "key": "food_dining.groceries.produce.herbs_aromatics",
+          "name": "Fresh Herbs & Aromatics"
+        },
+        {
+          "key": "food_dining.groceries.produce.herbs_aromatics.fenugreek_leaves",
+          "name": "Fresh Fenugreek Leaves"
+        },
+        null
+      ],
+      "synonyms": [
+        "fresh methi"
       ],
       "metadata": {}
     },
@@ -17536,6 +18374,150 @@
       "metadata": {}
     },
     {
+      "id": "6508983c-fe80-590f-b940-89f157500767",
+      "stable_key": "food_dining.groceries.grains_pasta.flour.rice_flour",
+      "parent_key": "food_dining.groceries.grains_pasta.flour",
+      "name": "Rice Flour",
+      "description": "Rice Flour",
+      "level": 5,
+      "sort_order": 80,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "06b879c7-90a2-52c3-9494-520bcf50012b",
+          "stable_key": "food_dining.groceries.grains_pasta",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Grains, Rice & Pasta"
+        },
+        {
+          "id": "76fc65b5-0dc8-5318-b6c8-46c29dbc1f1e",
+          "stable_key": "food_dining.groceries.grains_pasta.flour",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Flour"
+        },
+        {
+          "id": "6508983c-fe80-590f-b940-89f157500767",
+          "stable_key": "food_dining.groceries.grains_pasta.flour.rice_flour",
+          "level": 5,
+          "level_name": "Class",
+          "name": "Rice Flour"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.grains_pasta",
+          "name": "Grains, Rice & Pasta"
+        },
+        {
+          "key": "food_dining.groceries.grains_pasta.flour",
+          "name": "Flour"
+        },
+        {
+          "key": "food_dining.groceries.grains_pasta.flour.rice_flour",
+          "name": "Rice Flour"
+        },
+        null
+      ],
+      "synonyms": [],
+      "metadata": {}
+    },
+    {
+      "id": "39052458-6a8c-5d28-89ac-0b1b22dcba50",
+      "stable_key": "food_dining.groceries.grains_pasta.tapioca_pearls",
+      "parent_key": "food_dining.groceries.grains_pasta",
+      "name": "Tapioca Pearls",
+      "description": "Tapioca Pearls",
+      "level": 4,
+      "sort_order": 80,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "06b879c7-90a2-52c3-9494-520bcf50012b",
+          "stable_key": "food_dining.groceries.grains_pasta",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Grains, Rice & Pasta"
+        },
+        {
+          "id": "39052458-6a8c-5d28-89ac-0b1b22dcba50",
+          "stable_key": "food_dining.groceries.grains_pasta.tapioca_pearls",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Tapioca Pearls"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.grains_pasta",
+          "name": "Grains, Rice & Pasta"
+        },
+        {
+          "key": "food_dining.groceries.grains_pasta.tapioca_pearls",
+          "name": "Tapioca Pearls"
+        },
+        null,
+        null
+      ],
+      "synonyms": [
+        "sabudana"
+      ],
+      "metadata": {}
+    },
+    {
       "id": "2e29d74c-a22c-52d2-b0c3-6d57fe9db8ef",
       "stable_key": "food_dining.groceries.pantry_cooking",
       "parent_key": "food_dining.groceries",
@@ -19325,6 +20307,310 @@
       "metadata": {}
     },
     {
+      "id": "2aee3b4c-f15a-537f-bf77-de10a7392078",
+      "stable_key": "food_dining.groceries.pantry_cooking.sauces_condiments.salsa",
+      "parent_key": "food_dining.groceries.pantry_cooking.sauces_condiments",
+      "name": "Salsa",
+      "description": "Salsa",
+      "level": 5,
+      "sort_order": 80,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "2e29d74c-a22c-52d2-b0c3-6d57fe9db8ef",
+          "stable_key": "food_dining.groceries.pantry_cooking",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "id": "d3902769-69b7-5cdb-998a-f5b7079871d3",
+          "stable_key": "food_dining.groceries.pantry_cooking.sauces_condiments",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Sauces & Condiments"
+        },
+        {
+          "id": "2aee3b4c-f15a-537f-bf77-de10a7392078",
+          "stable_key": "food_dining.groceries.pantry_cooking.sauces_condiments.salsa",
+          "level": 5,
+          "level_name": "Class",
+          "name": "Salsa"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking.sauces_condiments",
+          "name": "Sauces & Condiments"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking.sauces_condiments.salsa",
+          "name": "Salsa"
+        },
+        null
+      ],
+      "synonyms": [],
+      "metadata": {}
+    },
+    {
+      "id": "60fac934-e35f-513f-bdef-a906db0c927b",
+      "stable_key": "food_dining.groceries.pantry_cooking.sauces_condiments.pickles",
+      "parent_key": "food_dining.groceries.pantry_cooking.sauces_condiments",
+      "name": "Pickles",
+      "description": "Pickles",
+      "level": 5,
+      "sort_order": 90,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "2e29d74c-a22c-52d2-b0c3-6d57fe9db8ef",
+          "stable_key": "food_dining.groceries.pantry_cooking",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "id": "d3902769-69b7-5cdb-998a-f5b7079871d3",
+          "stable_key": "food_dining.groceries.pantry_cooking.sauces_condiments",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Sauces & Condiments"
+        },
+        {
+          "id": "60fac934-e35f-513f-bdef-a906db0c927b",
+          "stable_key": "food_dining.groceries.pantry_cooking.sauces_condiments.pickles",
+          "level": 5,
+          "level_name": "Class",
+          "name": "Pickles"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking.sauces_condiments",
+          "name": "Sauces & Condiments"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking.sauces_condiments.pickles",
+          "name": "Pickles"
+        },
+        null
+      ],
+      "synonyms": [],
+      "metadata": {}
+    },
+    {
+      "id": "34c5bfa7-e3ac-5fe3-8cb6-6e54b714c608",
+      "stable_key": "food_dining.groceries.pantry_cooking.sauces_condiments.pickled_peppers",
+      "parent_key": "food_dining.groceries.pantry_cooking.sauces_condiments",
+      "name": "Pickled Peppers",
+      "description": "Pickled Peppers",
+      "level": 5,
+      "sort_order": 100,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "2e29d74c-a22c-52d2-b0c3-6d57fe9db8ef",
+          "stable_key": "food_dining.groceries.pantry_cooking",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "id": "d3902769-69b7-5cdb-998a-f5b7079871d3",
+          "stable_key": "food_dining.groceries.pantry_cooking.sauces_condiments",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Sauces & Condiments"
+        },
+        {
+          "id": "34c5bfa7-e3ac-5fe3-8cb6-6e54b714c608",
+          "stable_key": "food_dining.groceries.pantry_cooking.sauces_condiments.pickled_peppers",
+          "level": 5,
+          "level_name": "Class",
+          "name": "Pickled Peppers"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking.sauces_condiments",
+          "name": "Sauces & Condiments"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking.sauces_condiments.pickled_peppers",
+          "name": "Pickled Peppers"
+        },
+        null
+      ],
+      "synonyms": [],
+      "metadata": {}
+    },
+    {
+      "id": "35db865d-9488-5034-a675-d4031e872785",
+      "stable_key": "food_dining.groceries.pantry_cooking.sauces_condiments.tamarind",
+      "parent_key": "food_dining.groceries.pantry_cooking.sauces_condiments",
+      "name": "Tamarind",
+      "description": "Tamarind",
+      "level": 5,
+      "sort_order": 110,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "2e29d74c-a22c-52d2-b0c3-6d57fe9db8ef",
+          "stable_key": "food_dining.groceries.pantry_cooking",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "id": "d3902769-69b7-5cdb-998a-f5b7079871d3",
+          "stable_key": "food_dining.groceries.pantry_cooking.sauces_condiments",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Sauces & Condiments"
+        },
+        {
+          "id": "35db865d-9488-5034-a675-d4031e872785",
+          "stable_key": "food_dining.groceries.pantry_cooking.sauces_condiments.tamarind",
+          "level": 5,
+          "level_name": "Class",
+          "name": "Tamarind"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking.sauces_condiments",
+          "name": "Sauces & Condiments"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking.sauces_condiments.tamarind",
+          "name": "Tamarind"
+        },
+        null
+      ],
+      "synonyms": [],
+      "metadata": {}
+    },
+    {
       "id": "7162941e-7256-5d21-9c5d-67bfb1f8d1bc",
       "stable_key": "food_dining.groceries.pantry_cooking.spices_seasonings",
       "parent_key": "food_dining.groceries.pantry_cooking",
@@ -20653,6 +21939,734 @@
           "key": "food_dining.groceries.pantry_cooking.spreads.chocolate_spread",
           "name": "Chocolate Spread"
         },
+        null
+      ],
+      "synonyms": [],
+      "metadata": {}
+    },
+    {
+      "id": "53ba8368-fe58-5950-a0e2-5f531b630bec",
+      "stable_key": "food_dining.groceries.pantry_cooking.cooking_coconut_milk",
+      "parent_key": "food_dining.groceries.pantry_cooking",
+      "name": "Cooking Coconut Milk",
+      "description": "Cooking Coconut Milk",
+      "level": 4,
+      "sort_order": 100,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "2e29d74c-a22c-52d2-b0c3-6d57fe9db8ef",
+          "stable_key": "food_dining.groceries.pantry_cooking",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "id": "53ba8368-fe58-5950-a0e2-5f531b630bec",
+          "stable_key": "food_dining.groceries.pantry_cooking.cooking_coconut_milk",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Cooking Coconut Milk"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking.cooking_coconut_milk",
+          "name": "Cooking Coconut Milk"
+        },
+        null,
+        null
+      ],
+      "synonyms": [],
+      "metadata": {}
+    },
+    {
+      "id": "2d5ddb09-7c4c-585f-b4c7-ddfca65b9304",
+      "stable_key": "food_dining.groceries.pantry_cooking.garam_masala",
+      "parent_key": "food_dining.groceries.pantry_cooking",
+      "name": "Garam Masala",
+      "description": "Garam Masala",
+      "level": 4,
+      "sort_order": 110,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "2e29d74c-a22c-52d2-b0c3-6d57fe9db8ef",
+          "stable_key": "food_dining.groceries.pantry_cooking",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "id": "2d5ddb09-7c4c-585f-b4c7-ddfca65b9304",
+          "stable_key": "food_dining.groceries.pantry_cooking.garam_masala",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Garam Masala"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking.garam_masala",
+          "name": "Garam Masala"
+        },
+        null,
+        null
+      ],
+      "synonyms": [],
+      "metadata": {}
+    },
+    {
+      "id": "336d64ba-50a6-5906-8b50-ea3c4659a22a",
+      "stable_key": "food_dining.groceries.pantry_cooking.mustard_seeds",
+      "parent_key": "food_dining.groceries.pantry_cooking",
+      "name": "Mustard Seeds",
+      "description": "Mustard Seeds",
+      "level": 4,
+      "sort_order": 120,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "2e29d74c-a22c-52d2-b0c3-6d57fe9db8ef",
+          "stable_key": "food_dining.groceries.pantry_cooking",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "id": "336d64ba-50a6-5906-8b50-ea3c4659a22a",
+          "stable_key": "food_dining.groceries.pantry_cooking.mustard_seeds",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Mustard Seeds"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking.mustard_seeds",
+          "name": "Mustard Seeds"
+        },
+        null,
+        null
+      ],
+      "synonyms": [],
+      "metadata": {}
+    },
+    {
+      "id": "d569fc7b-de00-5c66-b65f-94cad9d7600c",
+      "stable_key": "food_dining.groceries.pantry_cooking.fenugreek_seeds",
+      "parent_key": "food_dining.groceries.pantry_cooking",
+      "name": "Fenugreek Seeds",
+      "description": "Fenugreek Seeds",
+      "level": 4,
+      "sort_order": 130,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "2e29d74c-a22c-52d2-b0c3-6d57fe9db8ef",
+          "stable_key": "food_dining.groceries.pantry_cooking",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "id": "d569fc7b-de00-5c66-b65f-94cad9d7600c",
+          "stable_key": "food_dining.groceries.pantry_cooking.fenugreek_seeds",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Fenugreek Seeds"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking.fenugreek_seeds",
+          "name": "Fenugreek Seeds"
+        },
+        null,
+        null
+      ],
+      "synonyms": [],
+      "metadata": {}
+    },
+    {
+      "id": "39016c88-b5c4-5b51-a054-71541d960e38",
+      "stable_key": "food_dining.groceries.pantry_cooking.black_pepper",
+      "parent_key": "food_dining.groceries.pantry_cooking",
+      "name": "Black Pepper",
+      "description": "Black Pepper",
+      "level": 4,
+      "sort_order": 140,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "2e29d74c-a22c-52d2-b0c3-6d57fe9db8ef",
+          "stable_key": "food_dining.groceries.pantry_cooking",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "id": "39016c88-b5c4-5b51-a054-71541d960e38",
+          "stable_key": "food_dining.groceries.pantry_cooking.black_pepper",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Black Pepper"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking.black_pepper",
+          "name": "Black Pepper"
+        },
+        null,
+        null
+      ],
+      "synonyms": [],
+      "metadata": {}
+    },
+    {
+      "id": "67556a79-4278-52c4-8007-49d4d7d7d282",
+      "stable_key": "food_dining.groceries.pantry_cooking.table_salt",
+      "parent_key": "food_dining.groceries.pantry_cooking",
+      "name": "Table Salt",
+      "description": "Table Salt",
+      "level": 4,
+      "sort_order": 150,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "2e29d74c-a22c-52d2-b0c3-6d57fe9db8ef",
+          "stable_key": "food_dining.groceries.pantry_cooking",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "id": "67556a79-4278-52c4-8007-49d4d7d7d282",
+          "stable_key": "food_dining.groceries.pantry_cooking.table_salt",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Table Salt"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking.table_salt",
+          "name": "Table Salt"
+        },
+        null,
+        null
+      ],
+      "synonyms": [],
+      "metadata": {}
+    },
+    {
+      "id": "8a792ae7-1128-51a6-b7a5-bbb31e9b2f41",
+      "stable_key": "food_dining.groceries.pantry_cooking.chilli_powder",
+      "parent_key": "food_dining.groceries.pantry_cooking",
+      "name": "Chilli Powder",
+      "description": "Chilli Powder",
+      "level": 4,
+      "sort_order": 160,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "2e29d74c-a22c-52d2-b0c3-6d57fe9db8ef",
+          "stable_key": "food_dining.groceries.pantry_cooking",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "id": "8a792ae7-1128-51a6-b7a5-bbb31e9b2f41",
+          "stable_key": "food_dining.groceries.pantry_cooking.chilli_powder",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Chilli Powder"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking.chilli_powder",
+          "name": "Chilli Powder"
+        },
+        null,
+        null
+      ],
+      "synonyms": [],
+      "metadata": {}
+    },
+    {
+      "id": "f50295f8-8571-5a8a-8f7c-b02539242be4",
+      "stable_key": "food_dining.groceries.pantry_cooking.dried_chillies",
+      "parent_key": "food_dining.groceries.pantry_cooking",
+      "name": "Whole Dried Chillies",
+      "description": "Whole Dried Chillies",
+      "level": 4,
+      "sort_order": 170,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "2e29d74c-a22c-52d2-b0c3-6d57fe9db8ef",
+          "stable_key": "food_dining.groceries.pantry_cooking",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "id": "f50295f8-8571-5a8a-8f7c-b02539242be4",
+          "stable_key": "food_dining.groceries.pantry_cooking.dried_chillies",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Whole Dried Chillies"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking.dried_chillies",
+          "name": "Whole Dried Chillies"
+        },
+        null,
+        null
+      ],
+      "synonyms": [],
+      "metadata": {}
+    },
+    {
+      "id": "468c6415-be67-5741-873e-c2d4730c341c",
+      "stable_key": "food_dining.groceries.pantry_cooking.seasoning_blends",
+      "parent_key": "food_dining.groceries.pantry_cooking",
+      "name": "Seasoning Blends",
+      "description": "Seasoning Blends",
+      "level": 4,
+      "sort_order": 180,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "2e29d74c-a22c-52d2-b0c3-6d57fe9db8ef",
+          "stable_key": "food_dining.groceries.pantry_cooking",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "id": "468c6415-be67-5741-873e-c2d4730c341c",
+          "stable_key": "food_dining.groceries.pantry_cooking.seasoning_blends",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Seasoning Blends"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking.seasoning_blends",
+          "name": "Seasoning Blends"
+        },
+        null,
+        null
+      ],
+      "synonyms": [],
+      "metadata": {}
+    },
+    {
+      "id": "7e271e8e-c7f7-5596-b278-73c7fe02c315",
+      "stable_key": "food_dining.groceries.pantry_cooking.dried_fenugreek",
+      "parent_key": "food_dining.groceries.pantry_cooking",
+      "name": "Dried Fenugreek Leaves",
+      "description": "Dried Fenugreek Leaves",
+      "level": 4,
+      "sort_order": 190,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "2e29d74c-a22c-52d2-b0c3-6d57fe9db8ef",
+          "stable_key": "food_dining.groceries.pantry_cooking",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "id": "7e271e8e-c7f7-5596-b278-73c7fe02c315",
+          "stable_key": "food_dining.groceries.pantry_cooking.dried_fenugreek",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Dried Fenugreek Leaves"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking.dried_fenugreek",
+          "name": "Dried Fenugreek Leaves"
+        },
+        null,
+        null
+      ],
+      "synonyms": [
+        "kasuri methi"
+      ],
+      "metadata": {}
+    },
+    {
+      "id": "f6799cc3-62d8-5ab9-b1af-bf1ca719e886",
+      "stable_key": "food_dining.groceries.pantry_cooking.chipotle_adobo",
+      "parent_key": "food_dining.groceries.pantry_cooking",
+      "name": "Chipotle Peppers in Adobo",
+      "description": "Chipotle Peppers in Adobo",
+      "level": 4,
+      "sort_order": 200,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "2e29d74c-a22c-52d2-b0c3-6d57fe9db8ef",
+          "stable_key": "food_dining.groceries.pantry_cooking",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "id": "f6799cc3-62d8-5ab9-b1af-bf1ca719e886",
+          "stable_key": "food_dining.groceries.pantry_cooking.chipotle_adobo",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Chipotle Peppers in Adobo"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking",
+          "name": "Pantry & Cooking"
+        },
+        {
+          "key": "food_dining.groceries.pantry_cooking.chipotle_adobo",
+          "name": "Chipotle Peppers in Adobo"
+        },
+        null,
         null
       ],
       "synonyms": [],
@@ -22026,6 +24040,270 @@
         {
           "key": "food_dining.groceries.snacks_confectionery.popcorn",
           "name": "Popcorn"
+        },
+        null,
+        null
+      ],
+      "synonyms": [],
+      "metadata": {}
+    },
+    {
+      "id": "dc516114-e414-5d99-b6b1-79c801c253c6",
+      "stable_key": "food_dining.groceries.snacks_confectionery.dark_chocolate",
+      "parent_key": "food_dining.groceries.snacks_confectionery",
+      "name": "Dark Chocolate",
+      "description": "Dark Chocolate",
+      "level": 4,
+      "sort_order": 90,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "845529e2-c530-5ac8-a007-9646ab3e4c28",
+          "stable_key": "food_dining.groceries.snacks_confectionery",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Snacks & Confectionery"
+        },
+        {
+          "id": "dc516114-e414-5d99-b6b1-79c801c253c6",
+          "stable_key": "food_dining.groceries.snacks_confectionery.dark_chocolate",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Dark Chocolate"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.snacks_confectionery",
+          "name": "Snacks & Confectionery"
+        },
+        {
+          "key": "food_dining.groceries.snacks_confectionery.dark_chocolate",
+          "name": "Dark Chocolate"
+        },
+        null,
+        null
+      ],
+      "synonyms": [],
+      "metadata": {}
+    },
+    {
+      "id": "9cac984c-c0dd-57aa-894d-2b9e003c122d",
+      "stable_key": "food_dining.groceries.snacks_confectionery.chocolate_wafers",
+      "parent_key": "food_dining.groceries.snacks_confectionery",
+      "name": "Chocolate Wafers",
+      "description": "Chocolate Wafers",
+      "level": 4,
+      "sort_order": 100,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "845529e2-c530-5ac8-a007-9646ab3e4c28",
+          "stable_key": "food_dining.groceries.snacks_confectionery",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Snacks & Confectionery"
+        },
+        {
+          "id": "9cac984c-c0dd-57aa-894d-2b9e003c122d",
+          "stable_key": "food_dining.groceries.snacks_confectionery.chocolate_wafers",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Chocolate Wafers"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.snacks_confectionery",
+          "name": "Snacks & Confectionery"
+        },
+        {
+          "key": "food_dining.groceries.snacks_confectionery.chocolate_wafers",
+          "name": "Chocolate Wafers"
+        },
+        null,
+        null
+      ],
+      "synonyms": [],
+      "metadata": {}
+    },
+    {
+      "id": "65403bf7-076a-5ae8-8eeb-882b0bb937e6",
+      "stable_key": "food_dining.groceries.snacks_confectionery.sandwich_cookies",
+      "parent_key": "food_dining.groceries.snacks_confectionery",
+      "name": "Sandwich Cookies",
+      "description": "Sandwich Cookies",
+      "level": 4,
+      "sort_order": 110,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "845529e2-c530-5ac8-a007-9646ab3e4c28",
+          "stable_key": "food_dining.groceries.snacks_confectionery",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Snacks & Confectionery"
+        },
+        {
+          "id": "65403bf7-076a-5ae8-8eeb-882b0bb937e6",
+          "stable_key": "food_dining.groceries.snacks_confectionery.sandwich_cookies",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Sandwich Cookies"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.snacks_confectionery",
+          "name": "Snacks & Confectionery"
+        },
+        {
+          "key": "food_dining.groceries.snacks_confectionery.sandwich_cookies",
+          "name": "Sandwich Cookies"
+        },
+        null,
+        null
+      ],
+      "synonyms": [],
+      "metadata": {}
+    },
+    {
+      "id": "a64b4428-6d89-5d7b-a8d3-8ac3786712c1",
+      "stable_key": "food_dining.groceries.snacks_confectionery.chocolate_cookies",
+      "parent_key": "food_dining.groceries.snacks_confectionery",
+      "name": "Chocolate Cookies",
+      "description": "Chocolate Cookies",
+      "level": 4,
+      "sort_order": 120,
+      "is_assignable": true,
+      "allowed_transaction_types": [
+        "expense",
+        "refund"
+      ],
+      "path": [
+        {
+          "id": "e42bb662-178d-5a6e-b438-879cdc651e17",
+          "stable_key": "food_dining",
+          "level": 1,
+          "level_name": "Domain",
+          "name": "Food & Dining"
+        },
+        {
+          "id": "9fe239db-2fa5-5cfe-bfd3-4a2d082f77cd",
+          "stable_key": "food_dining.groceries",
+          "level": 2,
+          "level_name": "Group",
+          "name": "Groceries"
+        },
+        {
+          "id": "845529e2-c530-5ac8-a007-9646ab3e4c28",
+          "stable_key": "food_dining.groceries.snacks_confectionery",
+          "level": 3,
+          "level_name": "Category",
+          "name": "Snacks & Confectionery"
+        },
+        {
+          "id": "a64b4428-6d89-5d7b-a8d3-8ac3786712c1",
+          "stable_key": "food_dining.groceries.snacks_confectionery.chocolate_cookies",
+          "level": 4,
+          "level_name": "Subcategory",
+          "name": "Chocolate Cookies"
+        }
+      ],
+      "reporting_levels": [
+        {
+          "key": "food_dining",
+          "name": "Food & Dining"
+        },
+        {
+          "key": "food_dining.groceries",
+          "name": "Groceries"
+        },
+        {
+          "key": "food_dining.groceries.snacks_confectionery",
+          "name": "Snacks & Confectionery"
+        },
+        {
+          "key": "food_dining.groceries.snacks_confectionery.chocolate_cookies",
+          "name": "Chocolate Cookies"
         },
         null,
         null
