@@ -38,16 +38,21 @@
 #pw-sheet::backdrop{background:rgba(0,0,0,.58);backdrop-filter:blur(3px)}body:has(#pw-sheet[open]){overflow:hidden}
 #pw-sheet header{display:block;position:sticky;top:0;background:var(--surface);padding:10px 18px 12px;z-index:2;border-bottom:1px solid var(--border);touch-action:none}
 :is(#pw,#pw-sheet) .grip{width:38px;height:4px;border-radius:9px;background:var(--border-strong);margin:0 auto 14px}
-#pw-sheet .pw-content{padding:16px 18px max(32px,env(safe-area-inset-bottom))}
+#pw-sheet .pw-content{padding:16px 18px max(32px,var(--safe-bottom,0px))}
+/* The host composer can overlap the dialog even when the reported inset is zero. */
+@media(max-width:699px),(pointer:coarse){
+  #pw-sheet .pw-content{padding-bottom:max(96px,calc(32px + var(--safe-bottom,0px)))}
+}
 #pw-sheet .box{background:var(--surface-soft);border-radius:15px;padding:14px;margin-bottom:14px}
 #pw-sheet .box b{font-size:15px}
 #pw-sheet .jump{color:var(--brand-text);font-weight:650;justify-content:space-between}
+#pw-sheet .jump.history{min-height:44px;margin:-10px 0 14px;padding:8px 0}
 #pw-sheet .chart{width:100%;display:block;height:94px;margin:10px 0 0}
 #pw-sheet .caption{margin:10px 0}
 #pw-sheet h3{margin:17px 0 6px;font-size:15px}
 #pw-sheet p{color:var(--text-soft);margin:4px 0 14px;line-height:1.55}
 #pw-sheet .entry{padding:10px 0}
-#pw-sheet .back{color:var(--brand-text);padding:0 0 10px;background:none;border:0}
+#pw-sheet .back{color:var(--brand-text);min-height:44px;margin:-10px 0 0;padding:0;background:none;border:0}
 @media(min-width:700px){#pw-sheet{inset:0;margin:auto;border-radius:22px}
 :is(#pw,#pw-sheet) .grip{display:none}
 #pw-sheet header{padding-top:18px}}

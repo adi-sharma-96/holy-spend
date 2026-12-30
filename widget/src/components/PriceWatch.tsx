@@ -142,6 +142,8 @@ function ProductDetails({row, load}: {row: Row; load: Props["onLoadPriceHistory"
   const [failed, setFailed] = useState(false);
   const [attempt, retry] = useState(0);
   const back = useRef<HTMLButtonElement>(null);
+  const historyButton = useRef<HTMLButtonElement>(null);
+  const returning = useRef(false);
   const requested = isDeal(p) || history;
   const key = isDeal(p) ? p.identity_key : "basket:" + p.identity_key;
   useEffect(() => {
@@ -158,12 +160,14 @@ function ProductDetails({row, load}: {row: Row; load: Props["onLoadPriceHistory"
   }, [requested, key, p.currency, p.normalized_unit, load, points, attempt]);
   useLayoutEffect(()=>{
     if (history) back.current?.focus({preventScroll:true});
+    else if (returning.current) historyButton.current?.focus({preventScroll:true});
+    returning.current = history;
     document.getElementById("pw-sheet")?.scrollTo?.(0,0);
   },[history]);
   if (history) return <>
     <button type="button" className="back" ref={back} onClick={()=>setHistory(false)}>‹ Back to comparison</button>
-    <h3>Receipt prices · All stores</h3>
-    <p>All channels, including purchases outside the comparison. Receipt rates may differ from net prices.</p>
+    <h3>Price history</h3>
+    <p>Receipt prices across all stores and channels, including purchases outside this comparison.</p>
     {failed ? <button type="button" className="jump" onClick={()=>retry(attempt+1)}>Retry receipt history</button>
       : !points ? "Loading receipt prices…" : !points.length ? "No receipt prices available."
       : points.map(d=><Entry key={d.transaction_item_id} name={<b>{d.merchant_name || "Unknown store"}</b>}
@@ -171,6 +175,7 @@ function ProductDetails({row, load}: {row: Row; load: Props["onLoadPriceHistory"
         value={rate(p,d.normalized_unit_price_amount)}/>)}
   </>;
   return <>
+    <button type="button" className="jump history" ref={historyButton} onClick={()=>setHistory(true)}>View price history</button>
     {isDeal(p) ? <>
       <div className="box"><div className="flex"><b>{rate(p,p.current_price)}</b><Delta value={p.delta_percent}/></div>
         <small>{p.current_merchant} · {compactDate(p.current_date)}</small>
@@ -181,7 +186,6 @@ function ProductDetails({row, load}: {row: Row; load: Props["onLoadPriceHistory"
         value={p.previous_price != null ? rate(p,p.previous_price) : "First purchase"}/>
       <Entry name="Lowest recorded" detail={[p.best_merchant,compactDate(p.best_date)].filter(Boolean).join(" · ")} value={rate(p,p.best_price)}/>
     </> : <Comparison row={row}/>}
-    <button type="button" className="jump" aria-label="Receipt prices · All stores" onClick={()=>setHistory(true)}>Receipt prices · All stores</button>
   </>;
 }
 

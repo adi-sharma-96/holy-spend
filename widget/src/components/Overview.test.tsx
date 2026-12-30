@@ -407,9 +407,12 @@ describe("Overview", () => {
     const sheet = within(screen.getByRole("dialog"));
     expect(sheet.getByText(/Market A/)).toBeVisible();
     expect(sheet.queryByText(/Market B/)).toBeNull();
-    fireEvent.click(sheet.getByText("Receipt prices · All stores"));
+    const historyAction = sheet.getByRole("button", {name:"View price history"});
+    expect(historyAction.parentElement?.firstElementChild).toBe(historyAction);
+    fireEvent.click(historyAction);
     expect(await sheet.findByText(/delivery/)).toBeVisible();
     fireEvent.click(sheet.getByText(/Back to comparison/));
+    expect(sheet.getByRole("button", {name:"View price history"})).toHaveFocus();
     expect(sheet.getByText(/Market A/)).toBeVisible();
     fireEvent.click(sheet.getByLabelText("Close"));
     expect(trigger).toHaveFocus();
@@ -484,7 +487,7 @@ describe("Overview", () => {
     expect(screen.getByText("74.8% covered")).toBeInTheDocument();
     expect(screen.getByText("Low confidence")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /greek yogurt/i }));
-    fireEvent.click(screen.getByRole("button", { name: "Receipt prices · All stores" }));
+    fireEvent.click(screen.getByRole("button", { name: "View price history" }));
     expect(await screen.findByText("No receipt prices available.")).toBeVisible();
     expect(loadHistory).toHaveBeenCalledWith("basket:" + basketIndex.products[0]!.identity_key, "CAD", "kg");
     fireEvent.click(screen.getByText(/Back to comparison/));
