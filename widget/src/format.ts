@@ -79,20 +79,20 @@ export function recordedChange(value: string | number): string {
 }
 
 export function decimal(value: string | number | null | undefined): string {
-  if (value === null || value === undefined || value === "") return "";
+  if (value == null || String(value).trim() === "") return "";
   const numeric = Number(value);
   if (!Number.isFinite(numeric)) return String(value);
+  let formatter: Intl.NumberFormat;
+  const options = { maximumFractionDigits: 2, useGrouping: false };
   try {
-    return new Intl.NumberFormat(
-      browserLocale(document.documentElement.lang || "en-CA"),
-      {
-        maximumFractionDigits: 6,
-        useGrouping: false,
-      },
-    ).format(numeric);
+    formatter = new Intl.NumberFormat(browserLocale(document.documentElement.lang || "en-CA"), options);
   } catch {
-    return String(numeric);
+    formatter = new Intl.NumberFormat("en-CA", options);
   }
+  if (numeric !== 0 && Math.abs(numeric) < 0.005) {
+    return numeric > 0 ? `<${formatter.format(0.01)}` : `>${formatter.format(-0.01)}`;
+  }
+  return formatter.format(numeric);
 }
 
 export function itemName(item: ExpenseItem): string {
@@ -123,7 +123,7 @@ export function quantityLabel(item: SizeFields): string {
     return `${decimal(item.measured_value)} ${item.measured_unit}`;
   }
   if (item.package_value && item.package_unit) {
-    const prefix = quantity && Number(quantity) !== 1 ? `${quantity} × ` : "";
+    const prefix = quantity && Number(item.quantity) !== 1 ? `${quantity} × ` : "";
     return `${prefix}${decimal(item.package_value)} ${item.package_unit}`;
   }
   if (quantity) {

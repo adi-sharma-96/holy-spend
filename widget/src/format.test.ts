@@ -24,6 +24,16 @@ describe("price display", () => {
 });
 
 describe("quantityLabel", () => {
+  it("rounds weights and pack sizes for display without changing the source", () => {
+    const whey = { measured_value: "2.26796185", measured_unit: "kg" };
+    expect(quantityLabel(whey)).toBe("2.27 kg");
+    expect(whey.measured_value).toBe("2.26796185");
+    expect(quantityLabel({ quantity: 2, package_value: 2.26796185, package_unit: "kg" })).toBe("2 × 2.27 kg");
+    expect(quantityLabel({ quantity: "1.50000", unit: "L" })).toBe("1.5 L");
+    expect(quantityLabel({ quantity: "0.725", unit: "kg" })).toBe("0.73 kg");
+    expect(quantityLabel({ quantity: "0.002", unit: "kg" })).toBe("<0.01 kg");
+  });
+
   it("prefers measured_value/measured_unit when present", () => {
     expect(
       quantityLabel({ measured_value: "700", measured_unit: "g", quantity: "1", unit: "pc" }),

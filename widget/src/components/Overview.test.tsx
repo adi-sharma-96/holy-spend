@@ -380,7 +380,7 @@ describe("Overview", () => {
     const trends = ["Market A", "Market B"].map((name, i) => ({
       scope: name + " · Downtown · in store", sample_size: 1, reference: "5",
       baseline: "5", current: String(6 + i), change: i ? "0.4" : "0.2",
-      days: [day("2026-08-01", "5"), day("2026-09-01", String(6 + i))],
+      days: [{...day("2026-08-01", "11.34"), quantity: "2.26796185"}, day("2026-09-01", String(6 + i))],
     }));
     const load = vi.fn().mockResolvedValue({
       mode: "my_inflation", currency: "CAD", product_count: 1, coverage_percent: 20,
@@ -407,6 +407,7 @@ describe("Overview", () => {
     const sheet = within(screen.getByRole("dialog"));
     expect(sheet.getByText(/Market A/)).toBeVisible();
     expect(sheet.queryByText(/Market B/)).toBeNull();
+    expect(sheet.getByText(/Local · 2\.27 kg/)).toBeVisible();
     const historyAction = sheet.getByRole("button", {name:"View price history"});
     expect(historyAction.parentElement?.firstElementChild).toBe(historyAction);
     fireEvent.click(historyAction);

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { compactDate, money, unitPrice } from "../format";
+import { compactDate, money, quantityLabel, unitPrice } from "../format";
 import { taxonomyGroupLabel } from "../taxonomy";
 import type {
   BasketMode, BasketProduct, ExpenseDashboard, ItemPriceHistory, ItemPricePoint,
@@ -121,7 +121,7 @@ function Comparison({row}: {row: Row}) {
         <summary>Comparison dates · {t.days.length}</summary>
         {t.days.map((d,i) => <Entry key={d.day}
           name={<><b>{compactDate(d.day)}</b> · {i<t.sample_size ? "Early" : i>=t.days.length-t.sample_size ? "Recent" : "Other"}</>}
-          detail={d.stores.map(store).join(", ") + " · " + Number(d.quantity) + " " + p.normalized_unit + " · "
+          detail={d.stores.map(store).join(", ") + " · " + quantityLabel({quantity:d.quantity, unit:p.normalized_unit}) + " · "
             + money(d.paid,p.currency) + (d.estimated ? " · ≈ promo" : d.promotion ? " · promo" : "")}
           value={rate(p, Number(d.paid)/Number(d.quantity))}/>)}
       </details>
